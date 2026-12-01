@@ -303,6 +303,16 @@ class McpChatService
         // with company access), so the read-only /mcp tools see exactly what the contact sees logged in.
         $runAs = $channel === McpChatToolbox::CHANNEL_WEB ? $asUser : $this->contact?->dataUser($task);
         $contactPrompt = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '';
+        // The AI people of the company speak as the assistant in the history, not as employees.
+        $history = $this->recentInteractions($task);
+        $assistantIds = [];
+        $provider = $task->getProvider();
+        foreach ($history as $row) {
+            $by = $row->getRegisteredBy();
+            if ($by instanceof People && $provider instanceof People && $this->attendance?->isAiPeople($provider, $by)) {
+                $assistantIds[] = (int) $by->getId();
+            }
+        }
         $this->setStatus($userInteraction, 'processing');
         $this->notify($company, $task, $device, ['status' => 'processing', 'user_interaction_id' => $interactionId]);
 
@@ -319,7 +329,7 @@ class McpChatService
                         $provider,
                         $config,
                         $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '') . $nameHint), $contactPrompt),
-                        $this->prompts->history($this->recentInteractions($task), $company, $task, $channel),
+                        $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),
                         $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed),
                     ));
@@ -343,7 +353,7 @@ class McpChatService
             if ($channel === McpChatToolbox::CHANNEL_CUSTOMER) {
                 $this->welcome($task, $author);
             }
-            $assistant = $this->addInteraction($task, $author, $answer, $visibility, 'done');
+            $assistant = $this->addInteraction($task, $author, McpChatPrompts::cleanAnswer((string) $answer), $visibility, 'done');
             $this->setStatus($userInteraction, 'done', flush: false);
             if (method_exists($task, 'setAlterDate')) {
                 $task->setAlterDate(new \DateTime('now'));

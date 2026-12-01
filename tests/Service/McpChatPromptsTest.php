@@ -57,6 +57,32 @@ final class McpChatPromptsTest extends TestCase
         self::assertSame('[Interno] Continue o atendimento.', $history[5]['content']);
     }
 
+    public function testAiPeopleSpeakAsTheAssistant(): void
+    {
+        $company = $this->people(1);
+        $client = $this->people(2, 'Luiz');
+        $ai = $this->people(106477, 'Assistente de Suporte IA');
+        $task = $this->createStub(Task::class);
+        $task->method('getClient')->willReturn($client);
+
+        $history = (new McpChatPrompts())->history([
+            $this->row($client, 'Quanto vendi?', 'public'),
+            $this->row($ai, 'Vou consultar.', 'public'),
+            $this->row($client, 'E então?', 'public'),
+        ], $company, $task, McpChatToolbox::CHANNEL_CUSTOMER, [106477]);
+
+        self::assertSame(['user', 'assistant', 'user'], array_column($history, 'role'));
+        self::assertSame('Vou consultar.', $history[1]['content']);
+    }
+
+    public function testCleanAnswerDropsCopiedHistoryLabels(): void
+    {
+        self::assertSame('Olá Luiz', McpChatPrompts::cleanAnswer('[Interno — Assistente de Suporte IA respondeu ao cliente] Olá Luiz'));
+        self::assertSame('Olá', McpChatPrompts::cleanAnswer("  [Interno] [Interno — nota]
+Olá"));
+        self::assertSame('Sem [Interno] no começo', McpChatPrompts::cleanAnswer('Sem [Interno] no começo'));
+    }
+
     public function testInternalChatKeepsPlainRoles(): void
     {
         $company = $this->people(1);
