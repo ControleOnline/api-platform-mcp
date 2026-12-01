@@ -36,7 +36,7 @@ final class McpChatContactTest extends TestCase
     {
         $text = McpChatContact::describe($this->profile('unknown'), false, true);
 
-        self::assertStringContainsString('NOT IDENTIFIED', $text);
+        self::assertStringContainsString('NÃO IDENTIFICADO', $text);
         self::assertStringContainsString('register_contact', $text);
         self::assertStringNotContainsString('query_business_data', $text);
     }
@@ -46,7 +46,7 @@ final class McpChatContactTest extends TestCase
         $profile = $this->profile('identified', [['id' => 7, 'name' => 'Alemac', 'link' => 'owner']], true);
         $text = McpChatContact::describe($profile, true, true);
 
-        self::assertStringContainsString('IDENTIFIED', $text);
+        self::assertStringContainsString('IDENTIFICADO', $text);
         self::assertStringContainsString('Alemac (company_id 7, owner)', $text);
         self::assertStringContainsString('query_business_data', $text);
     }
@@ -56,7 +56,7 @@ final class McpChatContactTest extends TestCase
         $profile = $this->profile('identified', [['id' => 7, 'name' => 'Alemac', 'link' => 'owner']], true);
         $text = McpChatContact::describe($profile, false, false);
 
-        self::assertStringContainsString('not verified', $text);
+        self::assertStringContainsString('não é verificado', $text);
         self::assertStringNotContainsString('query_business_data', $text);
     }
 

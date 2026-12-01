@@ -52,6 +52,7 @@ class McpChatService
         private readonly ?LoggerInterface $logger = null,
         private readonly ?\ControleOnline\Service\TicketAttendanceService $attendance = null,
         private readonly ?McpChatContact $contact = null,
+        private readonly ?McpChatInstructions $instructions = null,
     ) {
     }
 
@@ -295,10 +296,8 @@ class McpChatService
         }
 
         $toolsUsed = [];
-        // The AI speaks as the AI person of this kind of request (e.g. "Tião IA").
-        $nameHint = $channel === McpChatToolbox::CHANNEL_CUSTOMER
-            ? "\nSeu nome neste atendimento é " . $this->aiAuthor($task, $company)->getName() . '.'
-            : '';
+        // The AI speaks as the AI person of this kind of request, named in the MANAGER (e.g. "Tião").
+        $aiName = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->aiAuthor($task, $company)->getName() : '';
         // /ai: the employee who asked. Customer: the contact's own login (only on a verified channel and
         // with company access), so the read-only /mcp tools see exactly what the contact sees logged in.
         $runAs = $channel === McpChatToolbox::CHANNEL_WEB ? $asUser : $this->contact?->dataUser($task);
@@ -328,7 +327,7 @@ class McpChatService
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
                         $provider,
                         $config,
-                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '') . $nameHint), $contactPrompt),
+                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName),
                         $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),
                         $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed),
@@ -423,6 +422,23 @@ class McpChatService
     public function getProvidersConfigForUi(?int $companyId = null): array
     {
         return $this->providers->forUi($this->resolveCompany($companyId));
+    }
+
+    /** Every instruction of the company's AI, with its default (agents configuration, app-community#1771). */
+    public function getInstructionsForUi(?int $companyId = null): array
+    {
+        return ['instructions' => $this->requireInstructions()->forUi($this->resolveCompany($companyId))];
+    }
+
+    /** @param array<string, mixed> $texts key => text; empty or default text restores the default */
+    public function saveInstructions(array $texts, ?int $companyId = null): array
+    {
+        return ['instructions' => $this->requireInstructions()->save($this->resolveCompany($companyId), $texts)];
+    }
+
+    private function requireInstructions(): McpChatInstructions
+    {
+        return $this->instructions ?? throw new \RuntimeException('AI instructions are not configured');
     }
 
     /** @return array{config_id: int} */

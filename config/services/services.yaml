@@ -52,6 +52,10 @@ services:
     ControleOnline\Service\McpChatContact:
         autowire: true
 
+    # Instructions of the AI, editable per company in the agents configuration (#1771)
+    ControleOnline\Service\McpChatInstructions:
+        autowire: true
+
     ControleOnline\Service\McpChatQueue:
         autowire: true
 

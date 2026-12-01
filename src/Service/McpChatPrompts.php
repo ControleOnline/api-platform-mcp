@@ -13,53 +13,47 @@ use ControleOnline\Entity\TaskInteration;
  */
 class McpChatPrompts
 {
-    private const GOALS = [
-        'ia' => 'Understand what the customer needs. Solve simple questions yourself. When it is a sales matter, '
-            . 'hand off with type relationship; when it is help with the product, access or billing, hand off with type support.',
-        'relationship' => 'This is a sales opportunity (CRM). Qualify it: understand the need, size, timing and decision maker, '
-            . 'answer what you can, keep the stage updated with classify_task, and hand off to the salesperson when the '
-            . 'customer is ready for a proposal or asks for a person.',
-        'support' => 'This is a support ticket. Collect everything the analyst needs to solve it: what happens, since when, '
-            . 'steps to reproduce, account/company, screenshots or examples. Keep the stage updated with classify_task and '
-            . 'hand off to the analyst with a complete summary.',
-    ];
-
-    public function system(string $channel, string $trigger, People $company, Task $task, string $custom, string $contact = ''): string
+    public function __construct(private readonly ?McpChatInstructions $instructions = null)
     {
+    }
+
+    /**
+     * Texts come from McpChatInstructions (defaults or what the company changed in the agents configuration,
+     * app-community#1771); the system fills the markers and appends the contact, the date and the
+     * provider's company instructions.
+     */
+    public function system(string $channel, string $trigger, People $company, Task $task, string $custom, string $contact = '', string $aiName = ''): string
+    {
+        $texts = $this->instructions?->texts($task->getProvider() ?? $company) ?? McpChatInstructions::defaults();
         $companyLabel = trim((string) ($company->getAlias() ?: $company->getName())) . ' (company_id ' . $company->getId() . ')';
 
         if ($channel === McpChatToolbox::CHANNEL_WEB) {
-            $base = "You are the ControleOnline assistant for {$companyLabel}. You talk with an employee of the company.\n"
-                . 'Answer with real data: use the tools (start with list_query_datasets / query_business_data, scoped to this '
-                . 'company) before stating any number, and say plainly when the data is not available. Never invent figures. '
-                . "Reply in the user's language, concisely.
-"
-                . 'Try to solve the request yourself. If you cannot (missing data or permissions, a bug, something only a person '
-                . 'can do) or the user asks for a person, call handoff_to_human with support or relationship.';
+            $base = McpChatInstructions::fill($texts['web'], ['empresa' => $companyLabel]);
         } else {
             $client = trim((string) $task->getClient()?->getName());
-            $base = "You are the virtual attendant of {$companyLabel}, talking with a customer"
-                . ($client !== '' ? " named {$client}" : '') . ". Ticket: \"{$task->getName()}\" ({$task->getType()}).\n"
-                . (self::GOALS[$task->getType()] ?? self::GOALS['ia']) . "\n"
-                . 'Everything you write is sent to the customer. Never invent prices, deadlines, stock, policies or figures: '
-                . 'use only the contact data below and what your tools return. Messages marked [Interno] are from employees and are never seen by the '
-                . "customer; follow their instructions. Write short plain-text messages (no markdown) in the customer's language.";
+            $base = McpChatInstructions::fill($texts['customer'], [
+                'empresa' => $companyLabel,
+                'nome_ia' => trim($aiName) !== '' ? trim($aiName) : 'o assistente virtual',
+                'cliente' => $client !== '' ? $client : '(nome ainda não informado)',
+                'chamado' => (string) $task->getName(),
+                'tipo' => (string) $task->getType(),
+                'objetivo' => $texts['goal.' . $task->getType()] ?? $texts['goal.ia'],
+            ]);
             // Who the contact is and what the AI may look up for them (app-community#1768).
             if (trim($contact) !== '') {
                 $base .= "\n" . trim($contact);
             }
             if ($trigger === 'assign') {
-                $base .= "\nYou were just assigned to this ticket: write the first message to the customer now, introducing "
-                    . 'yourself on behalf of the company and following the employee instructions.';
+                $base .= "\n" . $texts['assign'];
             }
         }
 
         // Models do not know today's date; without it "this month" resolves to their training cutoff.
         $now = new \DateTimeImmutable('now', new \DateTimeZone('America/Sao_Paulo'));
-        $base .= "\nToday is " . $now->format('Y-m-d (l)') . ', time zone America/Sao_Paulo. '
-            . 'Resolve relative dates ("this month", "yesterday") from it.';
+        $base .= "\nHoje é " . $now->format('Y-m-d (l)') . ', fuso America/Sao_Paulo. '
+            . 'Resolva datas relativas ("este mês", "ontem") a partir dela.';
 
-        return trim($custom) !== '' ? $base . "\n\nCompany instructions:\n" . trim($custom) : $base;
+        return trim($custom) !== '' ? $base . "\n\nInstruções da empresa:\n" . trim($custom) : $base;
     }
 
     /**
