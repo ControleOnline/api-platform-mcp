@@ -163,7 +163,12 @@ class McpChatContact
         if ($dataAccess) {
             $lines[] = 'You can answer with real data of the companies above using ' . implode(', ', self::DATA_TOOLS)
                 . ' (read-only, with the same permissions the contact has when logged in). Query before stating any number; '
-                . 'if a query is denied or empty, say so plainly. Never talk about other companies.';
+                . 'if a query is denied or empty, say so plainly. Never talk about other companies. '
+                . 'Questions about the data of these companies are yours to answer: an empty period is an answer too (say '
+                . 'so and offer the periods that have data, e.g. querying without dates grouped by month). Do not hand off '
+                . 'just because a period is empty or a grouping is not supported; group it yourself from the rows. Hand '
+                . 'off only for what the data cannot solve (a bug, an access problem, a change only a person can make) '
+                . 'or when the contact asks for a person.';
         } elseif ($profile['status'] === 'identified') {
             $lines[] = $verified
                 ? 'You cannot query company data for this contact (no login with company access): never invent figures.'
