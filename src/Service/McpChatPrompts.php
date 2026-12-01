@@ -24,7 +24,7 @@ class McpChatPrompts
             . 'hand off to the analyst with a complete summary.',
     ];
 
-    public function system(string $channel, string $trigger, People $company, Task $task, string $custom): string
+    public function system(string $channel, string $trigger, People $company, Task $task, string $custom, string $contact = ''): string
     {
         $companyLabel = trim((string) ($company->getAlias() ?: $company->getName())) . ' (company_id ' . $company->getId() . ')';
 
@@ -41,9 +41,13 @@ class McpChatPrompts
             $base = "You are the virtual attendant of {$companyLabel}, talking with a customer"
                 . ($client !== '' ? " named {$client}" : '') . ". Ticket: \"{$task->getName()}\" ({$task->getType()}).\n"
                 . (self::GOALS[$task->getType()] ?? self::GOALS['ia']) . "\n"
-                . 'Everything you write is sent to the customer. You have no access to internal data: never invent prices, '
-                . 'deadlines, stock or policies. Messages marked [Interno] are from employees and are never seen by the '
+                . 'Everything you write is sent to the customer. Never invent prices, deadlines, stock, policies or figures: '
+                . 'use only the contact data below and what your tools return. Messages marked [Interno] are from employees and are never seen by the '
                 . "customer; follow their instructions. Write short plain-text messages (no markdown) in the customer's language.";
+            // Who the contact is and what the AI may look up for them (app-community#1768).
+            if (trim($contact) !== '') {
+                $base .= "\n" . trim($contact);
+            }
             if ($trigger === 'assign') {
                 $base .= "\nYou were just assigned to this ticket: write the first message to the customer now, introducing "
                     . 'yourself on behalf of the company and following the employee instructions.';

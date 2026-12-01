@@ -48,6 +48,10 @@ services:
     ControleOnline\Service\McpChatTickets:
         autowire: true
 
+    # Contact of customer conversations: identification, pre-registration, /mcp as the contact (#1768)
+    ControleOnline\Service\McpChatContact:
+        autowire: true
+
     ControleOnline\Service\McpChatQueue:
         autowire: true
 
