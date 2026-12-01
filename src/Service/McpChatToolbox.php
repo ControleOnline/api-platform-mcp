@@ -14,9 +14,11 @@ use Doctrine\ORM\EntityManagerInterface;
  * Tools exposed to the LLM per channel.
  *
  * - web (internal /ai chat of an employee): read-only MCP business tools, run as that employee.
- * - customer (conversation with a customer over WhatsApp, e-mail or /ai): NO business data.
- *   classify_task keeps the CRM/support ticket right; handoff_to_human turns the conversation
- *   into relationship (sales/CRM) or support and removes the AI.
+ * - customer (conversation with a customer over WhatsApp, e-mail or /ai): classify_task keeps the
+ *   CRM/support ticket right; handoff_to_human turns the conversation into relationship (sales/CRM)
+ *   or support and removes the AI; register_contact pre-registers an unknown contact. Business data
+ *   only through the read-only /mcp tools of McpChatContact::DATA_TOOLS, run as the contact's own
+ *   user on a verified channel (app-community#1768).
  */
 class McpChatToolbox
 {
@@ -37,6 +39,7 @@ class McpChatToolbox
         private readonly StatusService $statusService,
         private readonly ?McpChatTickets $tickets = null,
         private readonly ?\ControleOnline\Service\TicketRulesService $ticketRules = null,
+        private readonly ?McpChatContact $contact = null,
     ) {
     }
 
@@ -44,14 +47,36 @@ class McpChatToolbox
     public function definitions(string $channel, ?Task $task = null): array
     {
         if ($channel === self::CHANNEL_CUSTOMER) {
-            return [$this->handoffDefinition($task), $this->classifyDefinition($task)];
+            $tools = [$this->handoffDefinition($task), $this->classifyDefinition($task)];
+            if ($this->contact !== null && $task !== null) {
+                $tools[] = $this->registerDefinition();
+                if ($this->contact->dataUser($task) !== null) {
+                    array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
+                }
+            }
+
+            return $tools;
         }
 
+        $tools = $this->mcpTools();
+        if ($this->tickets !== null) {
+            $tools[] = $this->escalateDefinition();
+        }
+
+        return $tools;
+    }
+
+    /**
+     * @param list<string>|null $only allow-list (customer channel); null = every non-blocked tool
+     * @return list<array{name: string, description: string, schema: array<string, mixed>}>
+     */
+    private function mcpTools(?array $only = null): array
+    {
         $listed = $this->mcpServer->handle(['jsonrpc' => '2.0', 'id' => 'tools', 'method' => 'tools/list']);
         $tools = [];
         foreach ((array) ($listed['result']['tools'] ?? []) as $tool) {
             $name = (string) ($tool['name'] ?? '');
-            if ($name === '' || in_array($name, self::BLOCKED_TOOLS, true)) {
+            if ($name === '' || in_array($name, self::BLOCKED_TOOLS, true) || ($only !== null && !in_array($name, $only, true))) {
                 continue;
             }
             $tools[] = [
@@ -63,10 +88,6 @@ class McpChatToolbox
             ];
         }
 
-        if ($this->tickets !== null) {
-            $tools[] = $this->escalateDefinition();
-        }
-
         return $tools;
     }
 
@@ -75,9 +96,12 @@ class McpChatToolbox
     {
         return function (string $name, array $args) use ($channel, $task, $company): string {
             if ($channel === self::CHANNEL_CUSTOMER) {
-                return match ($name) {
-                    'handoff_to_human' => $this->handoff($task, $company, $args),
-                    'classify_task' => $this->classify($task, $args),
+                return match (true) {
+                    $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
+                    $name === 'classify_task' => $this->classify($task, $args),
+                    $name === McpChatContact::REGISTER_TOOL && $this->contact !== null => $this->registerContact($task, $company, $args),
+                    // Re-checked on every call: the user the service runs the tools as must still be the contact's.
+                    in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
                 };
             }
@@ -124,6 +148,18 @@ class McpChatToolbox
         $this->note($task, $company, "[IA → {$label}] " . trim((string) ($args['summary'] ?? '')));
 
         return "OK: conversation is now with the {$label} team. Tell the customer, briefly, that a person will continue here.";
+    }
+
+    /** Pre-registration of the contact: own data saved, everything else in a private note for the team. */
+    private function registerContact(Task $task, People $company, array $args): string
+    {
+        $result = $this->contact->register($task, $args);
+        if ($result['notes'] !== []) {
+            $this->note($task, $company, '[Pré-cadastro] ' . implode(' | ', $result['notes']));
+        }
+
+        return 'OK: ' . ($result['saved'] !== [] ? 'saved ' . implode(', ', $result['saved']) : 'nothing new saved on the contact')
+            . '; the team was notified to validate the company. Do not promise access to company data.';
     }
 
     private function classify(Task $task, array $args): string
@@ -241,6 +277,25 @@ class McpChatToolbox
                     'summary' => ['type' => 'string', 'description' => 'What the user needs and what you already tried.'],
                 ],
                 'required' => ['type', 'summary'],
+                'additionalProperties' => false,
+            ],
+        ];
+    }
+
+    private function registerDefinition(): array
+    {
+        return [
+            'name' => McpChatContact::REGISTER_TOOL,
+            'description' => 'Pre-registration of a contact that is not identified: saves what the contact told you '
+                . '(partial data is fine; call again to complete). It never grants access to company data.',
+            'schema' => [
+                'type' => 'object',
+                'properties' => [
+                    'name' => ['type' => 'string', 'description' => 'Full name of the contact.'],
+                    'email' => ['type' => 'string', 'description' => 'E-mail of the contact.'],
+                    'company' => ['type' => 'string', 'description' => 'Name of the company the contact works for.'],
+                    'document' => ['type' => 'string', 'description' => 'CNPJ of the company or CPF of the contact (digits).'],
+                ],
                 'additionalProperties' => false,
             ],
         ];

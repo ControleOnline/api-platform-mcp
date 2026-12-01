@@ -50,6 +50,7 @@ class McpChatService
         private readonly ?RequestStack $requestStack = null,
         private readonly ?LoggerInterface $logger = null,
         private readonly ?\ControleOnline\Service\TicketAttendanceService $attendance = null,
+        private readonly ?McpChatContact $contact = null,
     ) {
     }
 
@@ -266,6 +267,10 @@ class McpChatService
         $nameHint = $channel === McpChatToolbox::CHANNEL_CUSTOMER
             ? "\nSeu nome neste atendimento é " . $this->aiAuthor($task, $company)->getName() . '.'
             : '';
+        // /ai: the employee who asked. Customer: the contact's own login (only on a verified channel and
+        // with company access), so the read-only /mcp tools see exactly what the contact sees logged in.
+        $runAs = $channel === McpChatToolbox::CHANNEL_WEB ? $asUser : $this->contact?->dataUser($task);
+        $contactPrompt = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '';
         $this->setStatus($userInteraction, 'processing');
         $this->notify($company, $task, $device, ['status' => 'processing', 'user_interaction_id' => $interactionId]);
 
@@ -278,10 +283,10 @@ class McpChatService
             $answer = null;
             foreach ($candidates as $i => [$provider, $config]) {
                 try {
-                    $answer = $this->asUser($channel === McpChatToolbox::CHANNEL_WEB ? $asUser : null, fn () => $this->llm->run(
+                    $answer = $this->asUser($runAs, fn () => $this->llm->run(
                         $provider,
                         $config,
-                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '') . $nameHint)),
+                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '') . $nameHint), $contactPrompt),
                         $this->prompts->history($this->recentInteractions($task), $company, $task, $channel),
                         $this->toolbox->definitions($channel, $task),
                         $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed),
