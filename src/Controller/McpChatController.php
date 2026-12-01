@@ -86,6 +86,46 @@ class McpChatController
         }
     }
 
+    /** Instructions of the company's AI: defaults, what the company changed, and the help of each one (#1771). */
+    #[Route('/chat/instructions', name: 'controleonline_mcp_chat_instructions_get', methods: ['GET', 'OPTIONS'])]
+    public function getInstructions(Request $request): Response
+    {
+        if ($request->getMethod() === 'OPTIONS') {
+            return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
+        }
+        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
+            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        }
+        $companyId = $request->query->get('company_id');
+        try {
+            return new JsonResponse(
+                $this->chatService->getInstructionsForUi(is_numeric($companyId) ? (int) $companyId : null),
+                Response::HTTP_OK,
+                $this->corsHeaders()
+            );
+        } catch (\Throwable $e) {
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST, $this->corsHeaders());
+        }
+    }
+
+    #[Route('/chat/instructions', name: 'controleonline_mcp_chat_instructions_put', methods: ['PUT', 'POST'])]
+    public function saveInstructions(Request $request): Response
+    {
+        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
+            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        }
+        $payload = json_decode($request->getContent() ?: '{}', true);
+        if (!is_array($payload) || !is_array($payload['instructions'] ?? null)) {
+            return new JsonResponse(['error' => 'instructions must be an object {key: text}'], Response::HTTP_BAD_REQUEST, $this->corsHeaders());
+        }
+        $cid = isset($payload['company_id']) && is_numeric($payload['company_id']) ? (int) $payload['company_id'] : null;
+        try {
+            return new JsonResponse($this->chatService->saveInstructions($payload['instructions'], $cid), Response::HTTP_OK, $this->corsHeaders());
+        } catch (\Throwable $e) {
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST, $this->corsHeaders());
+        }
+    }
+
     #[Route('/chat', name: 'controleonline_mcp_chat', methods: ['POST', 'OPTIONS'])]
     public function chat(Request $request): Response
     {
