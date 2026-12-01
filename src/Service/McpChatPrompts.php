@@ -63,14 +63,27 @@ class McpChatPrompts
     }
 
     /**
-     * The company (AI) is "assistant"; everyone else is "user". In customer conversations, employee
+     * Models sometimes copy the history labels ("[Interno — X respondeu ao cliente] ...") into their own
+     * answer, which would reach the customer: they are removed from the start of the reply.
+     */
+    public static function cleanAnswer(string $answer): string
+    {
+        $clean = preg_replace('/^\s*(?:\[Interno[^\]]*\]\s*)+/u', '', $answer) ?? $answer;
+
+        return trim($clean) !== '' ? trim($clean) : trim($answer);
+    }
+
+    /**
+     * The company and its AI people (e.g. "Assistente de Suporte IA", $assistantIds) are "assistant";
+     * everyone else is "user". In customer conversations, employee
      * messages and private notes are labelled [Interno] so the model never mistakes them for the customer.
      *
      * @param list<TaskInteration> $rows oldest first
      * @return list<array{role: string, content: string}>
      */
-    public function history(array $rows, People $company, Task $task, string $channel): array
+    public function history(array $rows, People $company, Task $task, string $channel, array $assistantIds = []): array
     {
+        $assistantIds = array_map('intval', [...$assistantIds, (int) $company->getId()]);
         $clientId = (int) $task->getClient()?->getId();
         $history = [];
         foreach ($rows as $row) {
@@ -81,7 +94,7 @@ class McpChatPrompts
             $authorId = (int) $row->getRegisteredBy()?->getId();
             $private = $row->getVisibility() !== 'public';
 
-            if ($authorId === (int) $company->getId()) {
+            if (in_array($authorId, $assistantIds, true)) {
                 $role = 'assistant';
                 $content = $channel === McpChatToolbox::CHANNEL_CUSTOMER && $private ? "[Interno — nota] {$body}" : $body;
             } elseif ($channel === McpChatToolbox::CHANNEL_WEB || $authorId === $clientId) {
