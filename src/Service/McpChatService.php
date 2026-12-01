@@ -7,6 +7,7 @@ namespace ControleOnline\Service;
 use ControleOnline\Entity\File;
 use ControleOnline\Entity\Integration;
 use ControleOnline\Entity\People;
+use ControleOnline\Entity\PeopleDomain;
 use ControleOnline\Entity\Status;
 use ControleOnline\Entity\Task;
 use ControleOnline\Entity\TaskInteration;
@@ -239,8 +240,39 @@ class McpChatService
         $this->processQueuedChat($data, $integration->getUser());
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * In the worker there is no request: the job runs in the domain of the company whose AI answers,
+     * so the main company (and so who can access which company) is that company's (app-community#1768).
+     *
+     * @param array<string, mixed> $data
+     */
     public function processQueuedChat(array $data, ?User $asUser = null): void
+    {
+        $company = $this->resolveCompany(isset($data['company_id']) ? (int) $data['company_id'] : null, skipUserScope: true);
+        $this->inCompanyDomain($company, fn () => $this->runQueuedChat($data, $asUser));
+    }
+
+    private function inCompanyDomain(People $company, callable $fn): mixed
+    {
+        if ($this->requestStack === null || $this->requestStack->getCurrentRequest() !== null) {
+            return $fn();
+        }
+        $domain = $this->em->getRepository(PeopleDomain::class)->findOneBy(['people' => $company], ['id' => 'ASC']);
+        if (!$domain instanceof PeopleDomain) {
+            return $fn();
+        }
+        $request = Request::create('/mcp/chat/process', 'GET');
+        $request->headers->set('app-domain', (string) $domain->getDomain());
+        $this->requestStack->push($request);
+        try {
+            return $fn();
+        } finally {
+            $this->requestStack->pop();
+        }
+    }
+
+    /** @param array<string, mixed> $data */
+    private function runQueuedChat(array $data, ?User $asUser): void
     {
         $task = $this->em->getRepository(Task::class)->find((int) ($data['task_id'] ?? 0));
         if (!$task instanceof Task) {
