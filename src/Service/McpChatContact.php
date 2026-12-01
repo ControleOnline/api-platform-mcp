@@ -31,6 +31,7 @@ class McpChatContact
         private readonly EntityManagerInterface $em,
         private readonly PeopleRoleService $roles,
         private readonly PeopleService $people,
+        private readonly ?McpChatInstructions $instructions = null,
     ) {
     }
 
@@ -128,52 +129,46 @@ class McpChatContact
     {
         $profile = $this->profile($task);
         if ($profile === null) {
-            return 'Contact: not identified (no customer on this ticket).';
+            return 'Contato: não identificado (o chamado não tem cliente).';
         }
+        $texts = $this->instructions?->texts($task->getProvider()) ?? McpChatInstructions::defaults();
 
-        return self::describe($profile, $this->dataUser($task) !== null, self::verifiedChannel($task));
+        return self::describe($profile, $this->dataUser($task) !== null, self::verifiedChannel($task), $texts);
     }
 
-    /** @param array<string, mixed> $profile */
-    public static function describe(array $profile, bool $dataAccess, bool $verified): string
+    /**
+     * The contact's record (data) plus the instructions of its situation (editable, McpChatInstructions).
+     *
+     * @param array<string, mixed> $profile
+     * @param array<string, string>|null $texts
+     */
+    public static function describe(array $profile, bool $dataAccess, bool $verified, ?array $texts = null): string
     {
-        $lines = ["Contact (people_id {$profile['id']}): " . ($profile['name'] !== '' ? $profile['name'] : 'no name') . '.'];
-        foreach (['emails' => 'E-mails', 'phones' => 'Phones', 'documents' => 'Documents'] as $key => $label) {
+        $texts ??= McpChatInstructions::defaults();
+        $lines = ["Contato (people_id {$profile['id']}): " . ($profile['name'] !== '' ? $profile['name'] : 'sem nome') . '.'];
+        foreach (['emails' => 'E-mails', 'phones' => 'Telefones', 'documents' => 'Documentos'] as $key => $label) {
             if ($profile[$key] !== []) {
                 $lines[] = $label . ': ' . implode(', ', $profile[$key]) . '.';
             }
         }
         if ($profile['companies'] !== []) {
-            $lines[] = 'Companies this contact can access: ' . implode('; ', array_map(
+            $lines[] = 'Empresas que o contato acessa: ' . implode('; ', array_map(
                 static fn (array $c): string => "{$c['name']} (company_id {$c['id']}, {$c['link']})",
                 $profile['companies'],
             )) . '.';
         }
-        $lines[] = 'Login in the system: ' . ($profile['has_login'] ? 'yes' : 'no') . '.';
+        $lines[] = 'Login no sistema: ' . ($profile['has_login'] ? 'sim' : 'não') . '.';
 
         $lines[] = match ($profile['status']) {
-            'identified' => 'Status: IDENTIFIED. Greet the contact by name and use what you know; do not ask again for data you already have.',
-            'pre_registered' => 'Status: PRE-REGISTERED, waiting for the team to link a company. Complete missing data with '
-                . self::REGISTER_TOOL . ' if needed; you cannot see company data yet.',
-            default => 'Status: NOT IDENTIFIED. Before going deep into the request, politely collect a pre-registration: full '
-                . 'name, e-mail, company name and CNPJ (or CPF). Save it with ' . self::REGISTER_TOOL . ' as soon as you have '
-                . 'it (partial data is fine, call again to complete). Never promise access: the team validates the company.',
+            'identified' => $texts['contact.identified'],
+            'pre_registered' => $texts['contact.pre_registered'],
+            default => $texts['contact.unknown'],
         };
 
         if ($dataAccess) {
-            $lines[] = 'You can answer with real data of the companies above using ' . implode(', ', self::DATA_TOOLS)
-                . ' (read-only, with the same permissions the contact has when logged in). Query before stating any number; '
-                . 'if a query is denied or empty, say so plainly. Never talk about other companies. '
-                . 'Questions about the data of these companies are yours to answer: an empty period is an answer too (say '
-                . 'so and offer the periods that have data, e.g. querying without dates grouped by month). Do not hand off '
-                . 'just because a period is empty or a grouping is not supported; group it yourself from the rows. Hand '
-                . 'off only for what the data cannot solve (a bug, an access problem, a change only a person can make) '
-                . 'or when the contact asks for a person.';
+            $lines[] = McpChatInstructions::fill($texts['contact.data'], ['ferramentas' => implode(', ', self::DATA_TOOLS)]);
         } elseif ($profile['status'] === 'identified') {
-            $lines[] = $verified
-                ? 'You cannot query company data for this contact (no login with company access): never invent figures.'
-                : 'This channel is not verified (e-mail), so company data is not available here: never invent figures; '
-                    . 'for data questions, suggest WhatsApp or the system, or hand off to a person.';
+            $lines[] = $verified ? $texts['contact.no_data'] : $texts['contact.unverified'];
         }
 
         return implode("\n", $lines);
