@@ -6,6 +6,8 @@ namespace ControleOnline\Service;
 
 use ControleOnline\Entity\People;
 use ControleOnline\Entity\Task;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\GuzzleException;
 
 /**
  * Bridge to Paperclip (ia.controleonline.com), where the AI agents work the GitHub issues of the system
@@ -359,26 +361,25 @@ class McpChatPaperclipTools
      */
     private static function request(string $method, string $path, ?array $payload): array
     {
-        $ch = curl_init(rtrim(self::env('PAPERCLIP_URL'), '/') . $path);
         $options = [
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 20,
-            CURLOPT_HTTPHEADER => [
-                'Authorization: Bearer ' . self::env('PAPERCLIP_API_KEY'),
-                'Accept: application/json',
-                'Content-Type: application/json',
-                'User-Agent: ControleOnline-Api',
+            'timeout' => 20,
+            'http_errors' => false,
+            'headers' => [
+                'Authorization' => 'Bearer ' . self::env('PAPERCLIP_API_KEY'),
+                'Accept' => 'application/json',
+                'User-Agent' => 'ControleOnline-Api',
             ],
         ];
         if ($payload !== null) {
-            $options[CURLOPT_POSTFIELDS] = (string) json_encode($payload, JSON_UNESCAPED_UNICODE);
+            $options['json'] = $payload;
         }
-        curl_setopt_array($ch, $options);
-        $raw = curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        try {
+            $response = (new Client())->request($method, rtrim(self::env('PAPERCLIP_URL'), '/') . $path, $options);
+        } catch (GuzzleException $e) {
+            return ['status' => 0, 'body' => ['error' => $e->getMessage()]];
+        }
 
-        return ['status' => $status, 'body' => json_decode(is_string($raw) ? $raw : '', true)];
+        return ['status' => $response->getStatusCode(), 'body' => json_decode((string) $response->getBody(), true)];
     }
 
     private static function env(string $key): string
