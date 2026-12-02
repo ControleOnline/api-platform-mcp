@@ -62,6 +62,36 @@ final class McpChatAdminToolsTest extends TestCase
         self::assertStringContainsString('Aberta por Luiz pelo atendimento (IA), conversa #64.', $request[2]['body']);
     }
 
+    public function testPhonesAreNormalizedToWhatsAppNumbers(): void
+    {
+        self::assertSame('5511912345678', McpChatAdminTools::normalizePhone('(11) 91234-5678'));
+        self::assertSame('5514912345678', McpChatAdminTools::normalizePhone('+55 14 91234-5678'));
+        self::assertNull(McpChatAdminTools::normalizePhone('1234'));
+    }
+
+    public function testTicketLink(): void
+    {
+        self::assertSame('https://ia.controleonline.com/ticket/70', McpChatAdminTools::ticketUrl(70));
+    }
+
+    public function testConfirmationNamesTheContactWithoutWhatsApp(): void
+    {
+        $client = $this->people(3, 'Gyros');
+        $contact = $this->people(10, 'Leandro');
+        $contact->method('getPhone')->willReturn(new \Doctrine\Common\Collections\ArrayCollection());
+        $repository = $this->createStub(EntityRepository::class);
+        $repository->method('find')->willReturnCallback(fn (int $id) => $id === 3 ? $client : $contact);
+        $em = $this->createStub(EntityManagerInterface::class);
+        $em->method('getRepository')->willReturn($repository);
+        $tools = new McpChatAdminTools($em, $this->createStub(StatusService::class));
+
+        $result = $tools->execute(McpChatAdminTools::CREATE_TICKET, ['client_id' => 3, 'contact_id' => 10, 'type' => 'support', 'title' => 'T', 'summary' => 'S', 'confirm' => false], $this->task(), $this->people(1, 'Controle'), $this->people(7, 'Luiz'));
+        self::assertStringContainsString('contact Leandro (NO WhatsApp', $result);
+
+        $result = $tools->execute(McpChatAdminTools::CREATE_TICKET, ['client_id' => 3, 'contact_id' => 10, 'contact_phone' => '(14) 99999-0000', 'type' => 'support', 'title' => 'T', 'summary' => 'S', 'confirm' => false], $this->task(), $this->people(1, 'Controle'), $this->people(7, 'Luiz'));
+        self::assertStringContainsString('contact Leandro (WhatsApp 5514999990000)', $result);
+    }
+
     public function testAdminToolsOnlyForTheSuperAdmin(): void
     {
         $names = fn (?People $admin) => array_column($this->toolbox($admin)->definitions(McpChatToolbox::CHANNEL_CUSTOMER, $this->task()), 'name');
