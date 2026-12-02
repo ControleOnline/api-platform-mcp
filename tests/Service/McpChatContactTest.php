@@ -51,6 +51,14 @@ final class McpChatContactTest extends TestCase
         self::assertStringContainsString('query_business_data', $text);
     }
 
+    public function testSuperAdminIsToldAboutItsPrivileges(): void
+    {
+        $profile = $this->profile('identified', [['id' => 1, 'name' => 'Controle', 'link' => 'owner']], true) + ['super_admin' => true];
+
+        self::assertStringContainsString('SUPER ADMIN', McpChatContact::describe($profile, true, true));
+        self::assertStringNotContainsString('SUPER ADMIN', McpChatContact::describe($this->profile('identified', [], true), true, true));
+    }
+
     public function testIdentifiedContactByEmailGetsNoData(): void
     {
         $profile = $this->profile('identified', [['id' => 7, 'name' => 'Alemac', 'link' => 'owner']], true);

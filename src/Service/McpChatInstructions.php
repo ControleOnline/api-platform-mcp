@@ -81,6 +81,15 @@ class McpChatInstructions
             'text' => 'Situação: IDENTIFICADO. Cumprimente o contato pelo nome e use o que você já sabe; não peça de novo dados que '
                 . 'você já tem.',
         ],
+        'contact.super_admin' => [
+            'group' => 'Contato',
+            'label' => 'Contato super admin da plataforma',
+            'help' => 'Dono da empresa principal (ROLE_SUPER). Só em canal verificado ele consulta dados de qualquer empresa.',
+            'text' => 'O contato é SUPER ADMIN da plataforma: trate os pedidos dele como de um administrador do sistema, sem '
+                . 'pedir pré-cadastro e sem transferir por falta de permissão. Ele pode consultar dados de qualquer empresa '
+                . '(clientes, fornecedores, franqueados), não só das listadas acima: use list_my_companies para achar a empresa '
+                . 'pelo nome e informe o company_id dela em query_business_data.',
+        ],
         'contact.pre_registered' => [
             'group' => 'Contato',
             'label' => 'Contato pré-cadastrado',
