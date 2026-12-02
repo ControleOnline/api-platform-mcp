@@ -60,8 +60,8 @@ class McpChatAdminTools
             [
                 'name' => self::CREATE_TICKET,
                 'description' => 'Super admin only: open a support or relationship (sales) request on behalf of a client. '
-                    . 'When he says who asked for it (a contact of the client), pass contact_id: the answers of the request '
-                    . 'go to that contact\'s WhatsApp. First show the super admin the client, contact, type, title and '
+                    . 'When he says who asked for it (a contact of the client), pass contact_id: the request is opened '
+                    . 'for that contact (the client goes in the notes) and its answers go to his WhatsApp. First show the super admin the client, contact, type, title and '
                     . 'summary and ask for confirmation; call with confirm=true only after he confirms. Then send him the '
                     . 'link of the request returned by the tool.',
                 'schema' => ['type' => 'object', 'properties' => [
@@ -191,7 +191,8 @@ class McpChatAdminTools
         $task->setType($type);
         $task->setName(mb_substr($title, 0, 50));
         $task->setRegisteredBy($admin);
-        $task->setClient($client);
+        // The request is the contact's (his WhatsApp gets the answers); without a contact, the client's.
+        $task->setClient($contact ?? $client);
         $task->setProvider($company);
         $task->setTaskStatus($this->statusService->discoveryStatus('open', 'open', $type));
         if ($phones !== []) {
@@ -214,14 +215,15 @@ class McpChatAdminTools
         }
         $note = new TaskInteration();
         $note->setTask($task);
-        $note->setRegisteredBy($admin);
+        // Written as the company (its AI): the super admin is not necessarily a responder of the request.
+        $note->setRegisteredBy($company);
         $note->setType('comment');
         $note->setVisibility('private');
         $note->setBody(sprintf(
             '[Aberto por %s via IA, conversa #%d%s] %s',
             $admin->getName(),
             $conversation->getId(),
-            $contact ? ', solicitado por ' . $contact->getName() : '',
+            $contact ? ', solicitado por ' . $contact->getName() . ' (' . $client->getName() . ')' : '',
             $summary,
         ));
         $note->setStatus('done');
@@ -231,7 +233,7 @@ class McpChatAdminTools
         $this->em->flush();
 
         return 'OK: request #' . $task->getId() . ' (' . ($type === 'support' ? 'suporte' : 'comercial') . ') opened for '
-            . $client->getName() . ($task->getTaskFor() ? ', responsible ' . $task->getTaskFor()->getName() : '')
+            . ($contact ? $contact->getName() . ' (' . $client->getName() . ')' : $client->getName()) . ($task->getTaskFor() ? ', responsible ' . $task->getTaskFor()->getName() : '')
             . ($contact && $phones !== [] ? '. The answers go to the WhatsApp of ' . $contact->getName()
                 . ' (Meta only delivers free messages up to 24h after his last message to us)' : '')
             . '. Link (send it to the super admin): ' . self::ticketUrl((int) $task->getId());
