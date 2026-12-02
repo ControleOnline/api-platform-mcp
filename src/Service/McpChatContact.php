@@ -36,7 +36,7 @@ class McpChatContact
     }
 
     /**
-     * @return array{id: int, name: string, status: string, has_login: bool, emails: list<string>, phones: list<string>,
+     * @return array{id: int, name: string, status: string, has_login: bool, super_admin: bool, emails: list<string>, phones: list<string>,
      *   documents: list<string>, companies: list<array{id: int, name: string, link: string}>}|null
      */
     public function profile(Task $task): ?array
@@ -76,6 +76,8 @@ class McpChatContact
             'name' => trim((string) $client->getName()),
             'status' => self::status($hasLogin, $companies !== [], $emails !== [] || $documents !== []),
             'has_login' => $hasLogin,
+            // Platform super admin (owner of the main company): any company's data, app-community#1778.
+            'super_admin' => $hasLogin && $this->roles->isSuperAdmin($client),
             'emails' => $emails,
             'phones' => $phones,
             'documents' => $documents,
@@ -158,6 +160,9 @@ class McpChatContact
             )) . '.';
         }
         $lines[] = 'Login no sistema: ' . ($profile['has_login'] ? 'sim' : 'não') . '.';
+        if (!empty($profile['super_admin'])) {
+            $lines[] = $texts['contact.super_admin'];
+        }
 
         $lines[] = match ($profile['status']) {
             'identified' => $texts['contact.identified'],
