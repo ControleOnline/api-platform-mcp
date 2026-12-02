@@ -26,7 +26,7 @@ class McpChatAdminTools
     public const FIND_CLIENT = 'find_client';
     public const CREATE_TICKET = 'create_ticket_for_client';
     public const CREATE_ISSUE = 'create_github_issue';
-    public const NAMES = [self::FIND_CLIENT, self::CREATE_TICKET, self::CREATE_ISSUE];
+    public const NAMES = [self::FIND_CLIENT, self::CREATE_TICKET, self::CREATE_ISSUE, ...McpChatPaperclipTools::NAMES];
     public const TICKET_TYPES = ['support', 'relationship'];
     public const DEFAULT_REPO = 'app-community';
     /** Screen of the request ({id}); env TICKET_URL overrides (app-community#1785). */
@@ -40,6 +40,7 @@ class McpChatAdminTools
         private readonly StatusService $statusService,
         private readonly ?TicketRulesService $ticketRules = null,
         ?callable $http = null,
+        private readonly ?McpChatPaperclipTools $paperclip = null,
     ) {
         $this->http = $http ?? self::githubRequest(...);
     }
@@ -90,6 +91,11 @@ class McpChatAdminTools
             ];
         }
 
+        // Paperclip, where the AI agents work the GitHub issues (app-community#1781).
+        if ($this->paperclip !== null && McpChatPaperclipTools::enabled()) {
+            array_push($tools, ...$this->paperclip->definitions());
+        }
+
         return $tools;
     }
 
@@ -105,6 +111,10 @@ class McpChatAdminTools
             self::FIND_CLIENT => $this->findClient((string) ($args['query'] ?? '')),
             self::CREATE_TICKET => $this->createTicket($args, $task, $company, $admin),
             self::CREATE_ISSUE => $this->createIssue($args, $task, $admin),
+            McpChatPaperclipTools::ISSUES, McpChatPaperclipTools::ISSUE, McpChatPaperclipTools::RUNS, McpChatPaperclipTools::COMMENT,
+            McpChatPaperclipTools::UPDATE, McpChatPaperclipTools::CREATE => $this->paperclip !== null && McpChatPaperclipTools::enabled()
+                ? $this->paperclip->execute($name, $args, $task, $admin)
+                : throw new \InvalidArgumentException('Paperclip is not configured on this server.'),
             default => throw new \InvalidArgumentException("Tool not available: {$name}"),
         };
     }

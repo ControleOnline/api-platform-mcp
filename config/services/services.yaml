@@ -62,6 +62,12 @@ services:
         arguments:
             $http: null
 
+    # Bridge to Paperclip for the super admin (app-community#1781); PAPERCLIP_URL / PAPERCLIP_API_KEY on the server
+    ControleOnline\Service\McpChatPaperclipTools:
+        autowire: true
+        arguments:
+            $http: null
+
     ControleOnline\Service\McpChatQueue:
         autowire: true
 
