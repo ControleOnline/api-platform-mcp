@@ -26,7 +26,8 @@ class McpChatAdminTools
     public const FIND_CLIENT = 'find_client';
     public const CREATE_TICKET = 'create_ticket_for_client';
     public const CREATE_ISSUE = 'create_github_issue';
-    public const NAMES = [self::FIND_CLIENT, self::CREATE_TICKET, self::CREATE_ISSUE, ...McpChatPaperclipTools::NAMES];
+    public const LIST_ISSUES = 'github_issues';
+    public const NAMES = [self::FIND_CLIENT, self::CREATE_TICKET, self::CREATE_ISSUE, self::LIST_ISSUES, ...McpChatPaperclipTools::NAMES];
     public const TICKET_TYPES = ['support', 'relationship'];
     public const DEFAULT_REPO = 'app-community';
     /** Screen of the request ({id}); env TICKET_URL overrides (app-community#1785). */
@@ -78,6 +79,19 @@ class McpChatAdminTools
         ];
         if ($githubEnabled) {
             $tools[] = [
+                'name' => self::LIST_ISSUES,
+                'description' => 'Super admin only: count and list the GitHub issues of ControleOnline (open by default). Without a '
+                    . 'repository it searches the whole organization. Answer with the total and the most recent ones (number, '
+                    . 'title, repository, link).',
+                'schema' => ['type' => 'object', 'properties' => [
+                    'repository' => ['type' => 'string', 'description' => 'Optional: app-community, api-community, api-platform-*, ui-*.'],
+                    'state' => ['type' => 'string', 'enum' => ['open', 'closed']],
+                    'query' => ['type' => 'string', 'description' => 'Optional words to search in title/body.'],
+                    'label' => ['type' => 'string', 'description' => 'Optional label.'],
+                    'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20],
+                ], 'additionalProperties' => false],
+            ];
+            $tools[] = [
                 'name' => self::CREATE_ISSUE,
                 'description' => 'Super admin only: open a task (issue) in a ControleOnline GitHub repository to fix the system. '
                     . 'Default repository app-community. Show him the title and description and ask for confirmation; call '
@@ -111,6 +125,7 @@ class McpChatAdminTools
             self::FIND_CLIENT => $this->findClient((string) ($args['query'] ?? '')),
             self::CREATE_TICKET => $this->createTicket($args, $task, $company, $admin),
             self::CREATE_ISSUE => $this->createIssue($args, $task, $admin),
+            self::LIST_ISSUES => self::githubEnabled() ? $this->listIssues($args) : throw new \InvalidArgumentException('GitHub is not configured on this server.'),
             McpChatPaperclipTools::ISSUES, McpChatPaperclipTools::ISSUE, McpChatPaperclipTools::RUNS, McpChatPaperclipTools::COMMENT,
             McpChatPaperclipTools::UPDATE, McpChatPaperclipTools::CREATE => $this->paperclip !== null && McpChatPaperclipTools::enabled()
                 ? $this->paperclip->execute($name, $args, $task, $admin)
@@ -335,6 +350,42 @@ class McpChatAdminTools
         return 'OK: issue #' . $response['body']['number'] . ' created: ' . ($response['body']['html_url'] ?? '');
     }
 
+    /** @param array<string, mixed> $args */
+    private function listIssues(array $args): string
+    {
+        $repo = trim((string) ($args['repository'] ?? ''));
+        if ($repo !== '' && !self::allowedRepository($repo)) {
+            throw new \InvalidArgumentException('Repository not allowed: use app-community, api-community, api-platform-* or ui-*.');
+        }
+        $state = ($args['state'] ?? 'open') === 'closed' ? 'closed' : 'open';
+        $terms = ['is:issue', 'is:' . $state, $repo !== '' ? 'repo:ControleOnline/' . $repo : 'org:ControleOnline'];
+        $label = trim((string) ($args['label'] ?? ''));
+        if ($label !== '') {
+            $terms[] = 'label:"' . str_replace('"', '', $label) . '"';
+        }
+        $words = trim(str_replace(['"', ':'], ' ', (string) ($args['query'] ?? '')));
+        if ($words !== '') {
+            $terms[] = $words;
+        }
+        $limit = max(1, min(20, (int) ($args['limit'] ?? 10)));
+        $response = ($this->http)('GET', '/search/issues?' . http_build_query(['q' => implode(' ', $terms), 'sort' => 'updated', 'order' => 'desc', 'per_page' => $limit]), []);
+        if ($response['status'] !== 200) {
+            throw new \RuntimeException('GitHub did not answer the search (HTTP ' . $response['status'] . ').');
+        }
+        $items = [];
+        foreach ((array) ($response['body']['items'] ?? []) as $i) {
+            $items[] = [
+                'number' => $i['number'] ?? null,
+                'title' => $i['title'] ?? null,
+                'repository' => basename((string) ($i['repository_url'] ?? '')),
+                'updated' => $i['updated_at'] ?? null,
+                'link' => $i['html_url'] ?? null,
+            ];
+        }
+
+        return (string) json_encode(['state' => $state, 'total' => (int) ($response['body']['total_count'] ?? 0), 'latest' => $items], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
     public static function allowedRepository(string $repo): bool
     {
         return preg_match('/^(app-community|api-community|api-platform-[a-z0-9-]+|ui-[a-z0-9-]+|whatsapp-sdk-php|api-whisper)$/', $repo) === 1;
@@ -346,7 +397,6 @@ class McpChatAdminTools
         $ch = curl_init('https://api.github.com' . $path);
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_POSTFIELDS => (string) json_encode($payload, JSON_UNESCAPED_UNICODE),
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 20,
             CURLOPT_HTTPHEADER => [
@@ -357,6 +407,9 @@ class McpChatAdminTools
                 'Content-Type: application/json',
             ],
         ]);
+        if ($method !== 'GET') {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, (string) json_encode($payload, JSON_UNESCAPED_UNICODE));
+        }
         $raw = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $body = json_decode(is_string($raw) ? $raw : '', true);

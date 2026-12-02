@@ -92,6 +92,37 @@ final class McpChatAdminToolsTest extends TestCase
         self::assertStringContainsString('contact Leandro (WhatsApp 5514999990000)', $result);
     }
 
+    public function testSuperAdminIsNeverHandedOffToHumans(): void
+    {
+        $names = fn (?People $admin) => array_column($this->toolbox($admin)->definitions(McpChatToolbox::CHANNEL_CUSTOMER, $this->task()), 'name');
+        self::assertNotContains('handoff_to_human', $names($this->people(7, 'Luiz')));
+        self::assertContains('handoff_to_human', $names(null));
+
+        $execute = $this->toolbox($this->people(7, 'Luiz'))->executor(McpChatToolbox::CHANNEL_CUSTOMER, $this->task(), $this->people(1, 'Controle'));
+        self::assertStringStartsWith('NOT DONE', $execute('handoff_to_human', ['type' => 'support', 'summary' => 'x']));
+    }
+
+    public function testCountsOpenIssuesOfTheOrganization(): void
+    {
+        $_SERVER['GITHUB_ISSUES_TOKEN'] = 't';
+        $request = null;
+        $tools = $this->tools(function (string $method, string $path, array $payload) use (&$request) {
+            $request = [$method, $path];
+
+            return ['status' => 200, 'body' => ['total_count' => 42, 'items' => [['number' => 1789, 'title' => 'X', 'repository_url' => 'https://api.github.com/repos/ControleOnline/app-community', 'html_url' => 'u']]]];
+        });
+        try {
+            $result = json_decode($tools->execute(McpChatAdminTools::LIST_ISSUES, [], $this->task(), $this->people(1, 'Controle'), $this->people(7, 'Luiz')), true);
+        } finally {
+            unset($_SERVER['GITHUB_ISSUES_TOKEN']);
+        }
+
+        self::assertSame(42, $result['total']);
+        self::assertSame('app-community', $result['latest'][0]['repository']);
+        self::assertSame('GET', $request[0]);
+        self::assertStringContainsString('q=is%3Aissue+is%3Aopen+org%3AControleOnline', $request[1]);
+    }
+
     public function testAdminToolsOnlyForTheSuperAdmin(): void
     {
         $names = fn (?People $admin) => array_column($this->toolbox($admin)->definitions(McpChatToolbox::CHANNEL_CUSTOMER, $this->task()), 'name');
