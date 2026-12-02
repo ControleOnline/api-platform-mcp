@@ -6,6 +6,12 @@ namespace ControleOnline\Service;
 
 use ControleOnline\Entity\People;
 
+/**
+ * Companies the current user may query through the MCP read tools: the companies where he works; for the
+ * super admin, every company of the main company's commercial chain (app-community#1778). In that case
+ * isUnrestricted() is true and the read tools skip the per-module "my companies" security filter (the
+ * company scope below still applies).
+ */
 final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInterface
 {
     public function __construct(
@@ -13,11 +19,21 @@ final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInt
     ) {
     }
 
+    public function isUnrestricted(): bool
+    {
+        $people = $this->peopleRoleService->getCurrentPeople();
+
+        return $people instanceof People && $this->peopleRoleService->isSuperAdmin($people);
+    }
+
     public function listForCurrentUser(): array
     {
-        $companies = [];
+        $source = $this->isUnrestricted()
+            ? $this->peopleRoleService->getPanelCompanies()
+            : $this->peopleRoleService->getAccessibleCompaniesForPeople();
 
-        foreach ($this->peopleRoleService->getAccessibleCompaniesForPeople() as $company) {
+        $companies = [];
+        foreach ($source as $company) {
             if (!$company instanceof People || $company->getId() === null) {
                 continue;
             }
