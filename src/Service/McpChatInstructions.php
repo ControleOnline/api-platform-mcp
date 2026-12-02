@@ -93,7 +93,8 @@ class McpChatInstructions
                 . '(create_github_issue): antes de criar, mostre a ele o resumo (cliente, tipo e título, ou repositório e título) '
                 . 'e só chame com confirm=true depois que ele confirmar. Se ele disser quem pediu (um contato do cliente), '
                 . 'informe o contact_id: o chamado é aberto para esse contato (a empresa fica na nota) e as respostas vão para o WhatsApp dele. Depois de criar, '
-                . 'mande a ele o link do chamado.',
+                . 'mande a ele o link do chamado. Para acompanhar o Paperclip (onde os agentes de IA executam as issues do GitHub) '
+                . 'use paperclip_issues, paperclip_issue e paperclip_runs; comentar, mudar status ou abrir issue lá só com a confirmação dele.',
         ],
         'contact.pre_registered' => [
             'group' => 'Contato',
