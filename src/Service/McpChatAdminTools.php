@@ -10,6 +10,8 @@ use ControleOnline\Entity\Phone;
 use ControleOnline\Entity\Task;
 use ControleOnline\Entity\TaskInteration;
 use Doctrine\ORM\EntityManagerInterface;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\GuzzleException;
 
 /**
  * Tools of the customer channel offered only to the platform's super admin on a verified channel
@@ -394,27 +396,27 @@ class McpChatAdminTools
     /** @return array{status: int, body: array<string, mixed>} */
     private static function githubRequest(string $method, string $path, array $payload): array
     {
-        $ch = curl_init('https://api.github.com' . $path);
-        curl_setopt_array($ch, [
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 20,
-            CURLOPT_HTTPHEADER => [
-                'Authorization: Bearer ' . self::env('GITHUB_ISSUES_TOKEN'),
-                'Accept: application/vnd.github+json',
-                'X-GitHub-Api-Version: 2022-11-28',
-                'User-Agent: ControleOnline-Api',
-                'Content-Type: application/json',
+        $options = [
+            'timeout' => 20,
+            'http_errors' => false,
+            'headers' => [
+                'Authorization' => 'Bearer ' . self::env('GITHUB_ISSUES_TOKEN'),
+                'Accept' => 'application/vnd.github+json',
+                'X-GitHub-Api-Version' => '2022-11-28',
+                'User-Agent' => 'ControleOnline-Api',
             ],
-        ]);
+        ];
         if ($method !== 'GET') {
-            curl_setopt($ch, CURLOPT_POSTFIELDS, (string) json_encode($payload, JSON_UNESCAPED_UNICODE));
+            $options['json'] = $payload;
         }
-        $raw = curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $body = json_decode(is_string($raw) ? $raw : '', true);
+        try {
+            $response = (new Client(['base_uri' => 'https://api.github.com']))->request($method, $path, $options);
+        } catch (GuzzleException $e) {
+            return ['status' => 0, 'body' => ['message' => $e->getMessage()]];
+        }
+        $body = json_decode((string) $response->getBody(), true);
 
-        return ['status' => $status, 'body' => is_array($body) ? $body : []];
+        return ['status' => $response->getStatusCode(), 'body' => is_array($body) ? $body : []];
     }
 
     private static function env(string $key): string
