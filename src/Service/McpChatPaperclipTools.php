@@ -29,6 +29,8 @@ class McpChatPaperclipTools
     /** @var callable(string, string, array<string, mixed>|null): array{status: int, body: mixed} */
     private $http;
     private ?string $companyId = null;
+    /** @var array<string, string>|null */
+    private ?array $agentNames = null;
 
     public function __construct(?callable $http = null)
     {
@@ -130,13 +132,14 @@ class McpChatPaperclipTools
                 throw new \InvalidArgumentException('status must be one or more of: ' . implode(', ', self::STATUSES));
             }
         }
-        $query = ['status' => $status, 'limit' => self::limit($args), 'sortField' => 'updatedAt', 'sortDir' => 'desc'];
+        $query = ['status' => $status, 'limit' => self::limit($args), 'sortField' => 'updated', 'sortDir' => 'desc'];
         $q = trim((string) ($args['query'] ?? ''));
         if ($q !== '') {
             $query['q'] = $q;
         }
         $body = $this->get('/api/companies/' . $this->company() . '/issues?' . http_build_query($query));
-        $rows = array_map(fn (array $i) => self::summary($i), self::items($body));
+        $agents = $this->agents();
+        $rows = array_map(fn (array $i) => self::summary($i, $agents), self::items($body));
 
         return $rows === []
             ? 'No Paperclip issue found' . ($q !== '' ? " for \"{$q}\"" : '') . " with status {$status}."
@@ -148,7 +151,7 @@ class McpChatPaperclipTools
         $ref = self::ref($ref);
         $issue = $this->get('/api/issues/' . rawurlencode($ref));
         $comments = $this->get('/api/issues/' . rawurlencode($ref) . '/comments?limit=5&order=desc');
-        $out = self::summary(is_array($issue) ? $issue : []);
+        $out = self::summary(is_array($issue) ? $issue : [], $this->agents());
         $out['description'] = mb_substr(trim((string) ($issue['description'] ?? '')), 0, 1200);
         $out['latest_comments'] = array_map(static fn (array $c) => [
             'at' => $c['createdAt'] ?? null,
@@ -167,14 +170,15 @@ class McpChatPaperclipTools
             $query['latestFailuresOnly'] = 'true';
         }
         $body = $this->get('/api/companies/' . $this->company() . '/heartbeat-runs?' . http_build_query($query));
+        $agents = $this->agents();
         $rows = array_map(static fn (array $r) => array_filter([
             'run' => $r['id'] ?? null,
-            'agent' => $r['agentName'] ?? $r['agent']['name'] ?? $r['agentId'] ?? null,
+            'agent' => $agents[$r['agentId'] ?? ''] ?? $r['agentId'] ?? null,
             'status' => $r['status'] ?? null,
-            'started' => $r['startedAt'] ?? $r['createdAt'] ?? null,
+            'trigger' => is_string($r['triggerDetail'] ?? null) ? mb_substr($r['triggerDetail'], 0, 120) : null,
+            'started' => $r['startedAt'] ?? null,
             'finished' => $r['finishedAt'] ?? null,
-            'issue' => $r['issueIdentifier'] ?? $r['issue']['identifier'] ?? null,
-            'error' => isset($r['error']) ? mb_substr((string) (is_string($r['error']) ? $r['error'] : json_encode($r['error'])), 0, 300) : null,
+            'error' => isset($r['error']) ? mb_substr((string) (is_string($r['error']) ? $r['error'] : json_encode($r['error'])), 0, 300) : ($r['errorCode'] ?? null),
         ], static fn ($v) => $v !== null && $v !== ''), self::items($body));
 
         return $rows === [] ? 'No recent Paperclip run.' : (string) json_encode(['runs' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -235,6 +239,26 @@ class McpChatPaperclipTools
         return 'OK: Paperclip issue ' . ($issue['identifier'] ?? $issue['id'] ?? '?') . ' created: ' . self::url('/issues/' . ($issue['identifier'] ?? $issue['id'] ?? ''));
     }
 
+    /** Agent id => name, to say who is working on what. @return array<string, string> */
+    private function agents(): array
+    {
+        if ($this->agentNames !== null) {
+            return $this->agentNames;
+        }
+        $this->agentNames = [];
+        try {
+            foreach (self::items($this->get('/api/companies/' . $this->company() . '/agents')) as $a) {
+                if (isset($a['id'], $a['name'])) {
+                    $this->agentNames[(string) $a['id']] = (string) $a['name'];
+                }
+            }
+        } catch (\RuntimeException) {
+            // Names are a nicety: ids are still returned.
+        }
+
+        return $this->agentNames;
+    }
+
     private function company(): string
     {
         if ($this->companyId !== null) {
@@ -285,14 +309,18 @@ class McpChatPaperclipTools
         return array_values(array_filter(array_is_list($body) ? $body : [], 'is_array'));
     }
 
-    /** @param array<string, mixed> $i @return array<string, mixed> */
-    private static function summary(array $i): array
+    /**
+     * @param array<string, mixed> $i
+     * @param array<string, string> $agents
+     * @return array<string, mixed>
+     */
+    private static function summary(array $i, array $agents = []): array
     {
         return array_filter([
             'issue' => $i['identifier'] ?? $i['id'] ?? null,
             'title' => $i['title'] ?? null,
             'status' => $i['status'] ?? null,
-            'agent' => $i['assigneeAgentName'] ?? $i['assigneeAgent']['name'] ?? $i['executionAgentNameKey'] ?? null,
+            'agent' => $agents[$i['assigneeAgentId'] ?? ''] ?? $i['executionAgentNameKey'] ?? null,
             'updated' => $i['updatedAt'] ?? null,
             'link' => isset($i['identifier']) ? self::url('/issues/' . $i['identifier']) : null,
         ], static fn ($v) => $v !== null && $v !== '');
