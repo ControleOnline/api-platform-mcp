@@ -126,6 +126,20 @@ class McpChatContact
         return $user;
     }
 
+    /**
+     * The platform's super admin talking on a verified channel with his own login: he gets the admin tools
+     * (McpChatAdminTools, app-community#1779 / #1780). Null for everyone else.
+     */
+    public function superAdmin(Task $task): ?People
+    {
+        $client = $task->getClient();
+        if (!$client instanceof People || $this->dataUser($task) === null) {
+            return null;
+        }
+
+        return $this->roles->isSuperAdmin($client) ? $client : null;
+    }
+
     /** Context block for the system prompt. */
     public function prompt(Task $task): string
     {
