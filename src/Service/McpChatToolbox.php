@@ -48,14 +48,16 @@ class McpChatToolbox
     public function definitions(string $channel, ?Task $task = null): array
     {
         if ($channel === self::CHANNEL_CUSTOMER) {
-            $tools = [$this->handoffDefinition($task), $this->classifyDefinition($task)];
+            // The super admin talks to the AI itself: no handoff to humans (app-community#1789).
+            $superAdmin = $this->contact !== null && $task !== null && $this->contact->superAdmin($task) !== null;
+            $tools = $superAdmin ? [$this->classifyDefinition($task)] : [$this->handoffDefinition($task), $this->classifyDefinition($task)];
             if ($this->contact !== null && $task !== null) {
                 $tools[] = $this->registerDefinition();
                 if ($this->contact->dataUser($task) !== null) {
                     array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
                 }
                 // Super admin: tickets on behalf of clients and GitHub tasks (app-community#1779 / #1780).
-                if ($this->adminTools !== null && $this->contact->superAdmin($task) !== null) {
+                if ($this->adminTools !== null && $superAdmin) {
                     array_push($tools, ...$this->adminTools->definitions(McpChatAdminTools::githubEnabled()));
                 }
             }
@@ -102,6 +104,8 @@ class McpChatToolbox
         return function (string $name, array $args) use ($channel, $task, $company): string {
             if ($channel === self::CHANNEL_CUSTOMER) {
                 return match (true) {
+                    $name === 'handoff_to_human' && $this->contact?->superAdmin($task) !== null
+                        => 'NOT DONE: you are talking to the super admin; keep the conversation with him (no handoff).',
                     $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
                     $name === 'classify_task' => $this->classify($task, $args),
                     $name === McpChatContact::REGISTER_TOOL && $this->contact !== null => $this->registerContact($task, $company, $args),
