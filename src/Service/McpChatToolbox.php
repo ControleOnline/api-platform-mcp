@@ -40,6 +40,7 @@ class McpChatToolbox
         private readonly ?McpChatTickets $tickets = null,
         private readonly ?\ControleOnline\Service\TicketRulesService $ticketRules = null,
         private readonly ?McpChatContact $contact = null,
+        private readonly ?McpChatAdminTools $adminTools = null,
     ) {
     }
 
@@ -52,6 +53,10 @@ class McpChatToolbox
                 $tools[] = $this->registerDefinition();
                 if ($this->contact->dataUser($task) !== null) {
                     array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
+                }
+                // Super admin: tickets on behalf of clients and GitHub tasks (app-community#1779 / #1780).
+                if ($this->adminTools !== null && $this->contact->superAdmin($task) !== null) {
+                    array_push($tools, ...$this->adminTools->definitions(McpChatAdminTools::githubEnabled()));
                 }
             }
 
@@ -102,6 +107,8 @@ class McpChatToolbox
                     $name === McpChatContact::REGISTER_TOOL && $this->contact !== null => $this->registerContact($task, $company, $args),
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
                     in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
+                    in_array($name, McpChatAdminTools::NAMES, true) && $this->adminTools !== null && ($admin = $this->contact?->superAdmin($task)) !== null
+                        => $this->adminTools->execute($name, $args, $task, $company, $admin),
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
                 };
             }
