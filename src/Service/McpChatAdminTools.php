@@ -1,0 +1,247 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ControleOnline\Service;
+
+use ControleOnline\Entity\People;
+use ControleOnline\Entity\Task;
+use ControleOnline\Entity\TaskInteration;
+use Doctrine\ORM\EntityManagerInterface;
+
+/**
+ * Tools of the customer channel offered only to the platform's super admin on a verified channel
+ * (WhatsApp), app-community#1779 / #1780:
+ * - find_client: companies / people by name, CNPJ/CPF or phone;
+ * - create_ticket_for_client: opens a support / relationship request on behalf of a client;
+ * - create_github_issue: opens a task in a ControleOnline GitHub repository (token only on the server,
+ *   env GITHUB_ISSUES_TOKEN).
+ * Creating anything requires confirm=true, which the instructions tell the AI to set only after the
+ * super admin confirmed the summary in the conversation.
+ */
+class McpChatAdminTools
+{
+    public const FIND_CLIENT = 'find_client';
+    public const CREATE_TICKET = 'create_ticket_for_client';
+    public const CREATE_ISSUE = 'create_github_issue';
+    public const NAMES = [self::FIND_CLIENT, self::CREATE_TICKET, self::CREATE_ISSUE];
+    public const TICKET_TYPES = ['support', 'relationship'];
+    public const DEFAULT_REPO = 'app-community';
+
+    /** @var callable(string, string, array<string, mixed>): array{status: int, body: array<string, mixed>} */
+    private $http;
+
+    public function __construct(
+        private readonly EntityManagerInterface $em,
+        private readonly StatusService $statusService,
+        private readonly ?TicketRulesService $ticketRules = null,
+        ?callable $http = null,
+    ) {
+        $this->http = $http ?? self::githubRequest(...);
+    }
+
+    /** @return list<array{name: string, description: string, schema: array<string, mixed>}> */
+    public function definitions(bool $githubEnabled): array
+    {
+        $tools = [
+            [
+                'name' => self::FIND_CLIENT,
+                'description' => 'Super admin only: find companies or people of the platform by name, CNPJ/CPF or phone '
+                    . '(returns up to 8 with people_id). Use it before creating a request on behalf of a client.',
+                'schema' => ['type' => 'object', 'properties' => [
+                    'query' => ['type' => 'string', 'description' => 'Name, CNPJ/CPF or phone of the client.'],
+                ], 'required' => ['query'], 'additionalProperties' => false],
+            ],
+            [
+                'name' => self::CREATE_TICKET,
+                'description' => 'Super admin only: open a support or relationship (sales) request on behalf of a client. '
+                    . 'First show the super admin the client, type, title and summary and ask for confirmation; call with '
+                    . 'confirm=true only after he confirms.',
+                'schema' => ['type' => 'object', 'properties' => [
+                    'client_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'people_id from find_client.'],
+                    'type' => ['type' => 'string', 'enum' => self::TICKET_TYPES],
+                    'title' => ['type' => 'string', 'description' => 'Short title (max 50 chars).'],
+                    'summary' => ['type' => 'string', 'description' => 'What the client needs, for the team.'],
+                    'confirm' => ['type' => 'boolean', 'description' => 'true only after the super admin confirmed.'],
+                ], 'required' => ['client_id', 'type', 'title', 'summary', 'confirm'], 'additionalProperties' => false],
+            ],
+        ];
+        if ($githubEnabled) {
+            $tools[] = [
+                'name' => self::CREATE_ISSUE,
+                'description' => 'Super admin only: open a task (issue) in a ControleOnline GitHub repository to fix the system. '
+                    . 'Default repository app-community. Show him the title and description and ask for confirmation; call '
+                    . 'with confirm=true only after he confirms. Answer with the issue link.',
+                'schema' => ['type' => 'object', 'properties' => [
+                    'repository' => ['type' => 'string', 'description' => 'app-community (default), api-platform-*, ui-*, api-community.'],
+                    'title' => ['type' => 'string'],
+                    'body' => ['type' => 'string', 'description' => 'What happens, steps to reproduce, expected behavior.'],
+                    'confirm' => ['type' => 'boolean', 'description' => 'true only after the super admin confirmed.'],
+                ], 'required' => ['title', 'body', 'confirm'], 'additionalProperties' => false],
+            ];
+        }
+
+        return $tools;
+    }
+
+    public static function githubEnabled(): bool
+    {
+        return self::env('GITHUB_ISSUES_TOKEN') !== '';
+    }
+
+    /** @param array<string, mixed> $args */
+    public function execute(string $name, array $args, Task $task, People $company, People $admin): string
+    {
+        return match ($name) {
+            self::FIND_CLIENT => $this->findClient((string) ($args['query'] ?? '')),
+            self::CREATE_TICKET => $this->createTicket($args, $task, $company, $admin),
+            self::CREATE_ISSUE => $this->createIssue($args, $task, $admin),
+            default => throw new \InvalidArgumentException("Tool not available: {$name}"),
+        };
+    }
+
+    private function findClient(string $query): string
+    {
+        $query = trim($query);
+        if (mb_strlen($query) < 3) {
+            throw new \InvalidArgumentException('Give at least 3 characters of the name, document or phone.');
+        }
+        $digits = preg_replace('/\D+/', '', $query) ?? '';
+        $qb = $this->em->getRepository(People::class)->createQueryBuilder('p')
+            ->select('DISTINCT p')
+            ->setMaxResults(8);
+        if (strlen($digits) >= 8 && strlen($digits) === strlen(preg_replace('/[\s().+\/-]+/', '', $query) ?? '')) {
+            // Document (CPF/CNPJ) or phone.
+            $qb->leftJoin('p.document', 'd')->leftJoin('p.phone', 'ph')
+                ->where('d.document = :doc OR CONCAT(ph.ddd, ph.phone) LIKE :phone')
+                ->setParameter('doc', $digits)
+                ->setParameter('phone', '%' . substr($digits, -9));
+        } else {
+            $qb->where('p.name LIKE :q OR p.alias LIKE :q')->setParameter('q', '%' . $query . '%');
+        }
+        $rows = [];
+        foreach ($qb->getQuery()->getResult() as $people) {
+            if ($people instanceof People) {
+                $rows[] = [
+                    'people_id' => (int) $people->getId(),
+                    'name' => (string) $people->getName(),
+                    'alias' => (string) $people->getAlias(),
+                    'type' => (string) $people->getPeopleType(),
+                ];
+            }
+        }
+
+        return $rows === []
+            ? 'No company or person found for "' . $query . '". Ask for another name, the CNPJ or the phone.'
+            : (string) json_encode(['clients' => $rows], JSON_UNESCAPED_UNICODE);
+    }
+
+    /** @param array<string, mixed> $args */
+    private function createTicket(array $args, Task $conversation, People $company, People $admin): string
+    {
+        $type = (string) ($args['type'] ?? '');
+        $title = trim((string) ($args['title'] ?? ''));
+        $summary = trim((string) ($args['summary'] ?? ''));
+        if (!in_array($type, self::TICKET_TYPES, true) || $title === '' || $summary === '') {
+            throw new \InvalidArgumentException('type (support|relationship), title and summary are required.');
+        }
+        $client = $this->em->getRepository(People::class)->find((int) ($args['client_id'] ?? 0));
+        if (!$client instanceof People) {
+            throw new \InvalidArgumentException('client_id not found: use find_client first.');
+        }
+        if (($args['confirm'] ?? false) !== true) {
+            return 'NOT CREATED. Confirm with the super admin first: client ' . $client->getName() . " (#{$client->getId()}), "
+                . ($type === 'support' ? 'suporte' : 'comercial') . ", \"{$title}\". Then call again with confirm=true.";
+        }
+
+        $task = new Task();
+        $task->setType($type);
+        $task->setName(mb_substr($title, 0, 50));
+        $task->setRegisteredBy($admin);
+        $task->setClient($client);
+        $task->setProvider($company);
+        $task->setTaskStatus($this->statusService->discoveryStatus('open', 'open', $type));
+        $this->em->persist($task);
+        $this->em->flush();
+        if (!$task->getTaskFor() && $this->ticketRules) {
+            $responsible = $this->ticketRules->pickResponsible($task);
+            if ($responsible) {
+                $task->setTaskFor($responsible);
+            }
+        }
+        $note = new TaskInteration();
+        $note->setTask($task);
+        $note->setRegisteredBy($admin);
+        $note->setType('comment');
+        $note->setVisibility('private');
+        $note->setBody(sprintf('[Aberto por %s via IA, conversa #%d] %s', $admin->getName(), $conversation->getId(), $summary));
+        $note->setStatus('done');
+        $note->setRead(0);
+        $note->setNotified(0);
+        $this->em->persist($note);
+        $this->em->flush();
+
+        return 'OK: request #' . $task->getId() . ' (' . ($type === 'support' ? 'suporte' : 'comercial') . ') opened for '
+            . $client->getName() . ($task->getTaskFor() ? ', responsible ' . $task->getTaskFor()->getName() : '') . '.';
+    }
+
+    /** @param array<string, mixed> $args */
+    private function createIssue(array $args, Task $conversation, People $admin): string
+    {
+        $repo = trim((string) ($args['repository'] ?? '')) ?: self::DEFAULT_REPO;
+        if (!self::allowedRepository($repo)) {
+            throw new \InvalidArgumentException('Repository not allowed: use app-community, api-community, api-platform-* or ui-*.');
+        }
+        $title = trim((string) ($args['title'] ?? ''));
+        $body = trim((string) ($args['body'] ?? ''));
+        if ($title === '' || $body === '') {
+            throw new \InvalidArgumentException('title and body are required.');
+        }
+        if (($args['confirm'] ?? false) !== true) {
+            return "NOT CREATED. Confirm with the super admin first: {$repo}, \"{$title}\". Then call again with confirm=true.";
+        }
+        $body .= sprintf("\n\n---\nAberta por %s pelo atendimento (IA), conversa #%d.", $admin->getName(), $conversation->getId());
+        $response = ($this->http)('POST', "/repos/ControleOnline/{$repo}/issues", ['title' => mb_substr($title, 0, 200), 'body' => $body]);
+        if ($response['status'] !== 201 || empty($response['body']['number'])) {
+            throw new \RuntimeException('GitHub did not create the issue (HTTP ' . $response['status'] . ').');
+        }
+
+        return 'OK: issue #' . $response['body']['number'] . ' created: ' . ($response['body']['html_url'] ?? '');
+    }
+
+    public static function allowedRepository(string $repo): bool
+    {
+        return preg_match('/^(app-community|api-community|api-platform-[a-z0-9-]+|ui-[a-z0-9-]+|whatsapp-sdk-php|api-whisper)$/', $repo) === 1;
+    }
+
+    /** @return array{status: int, body: array<string, mixed>} */
+    private static function githubRequest(string $method, string $path, array $payload): array
+    {
+        $ch = curl_init('https://api.github.com' . $path);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_POSTFIELDS => (string) json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . self::env('GITHUB_ISSUES_TOKEN'),
+                'Accept: application/vnd.github+json',
+                'X-GitHub-Api-Version: 2022-11-28',
+                'User-Agent: ControleOnline-Api',
+                'Content-Type: application/json',
+            ],
+        ]);
+        $raw = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $body = json_decode(is_string($raw) ? $raw : '', true);
+
+        return ['status' => $status, 'body' => is_array($body) ? $body : []];
+    }
+
+    private static function env(string $key): string
+    {
+        $value = $_SERVER[$key] ?? $_ENV[$key] ?? getenv($key);
+
+        return is_string($value) ? trim($value) : '';
+    }
+}

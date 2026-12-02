@@ -88,7 +88,10 @@ class McpChatInstructions
             'text' => 'O contato é SUPER ADMIN da plataforma: trate os pedidos dele como de um administrador do sistema, sem '
                 . 'pedir pré-cadastro e sem transferir por falta de permissão. Ele pode consultar dados de qualquer empresa '
                 . '(clientes, fornecedores, franqueados), não só das listadas acima: use list_my_companies para achar a empresa '
-                . 'pelo nome e informe o company_id dela em query_business_data.',
+                . 'pelo nome e informe o company_id dela em query_business_data. Ele também pode pedir para abrir chamados em '
+                . 'nome de clientes (find_client e create_ticket_for_client) e para criar tasks de correção no GitHub '
+                . '(create_github_issue): antes de criar, mostre a ele o resumo (cliente, tipo e título, ou repositório e título) '
+                . 'e só chame com confirm=true depois que ele confirmar.',
         ],
         'contact.pre_registered' => [
             'group' => 'Contato',
