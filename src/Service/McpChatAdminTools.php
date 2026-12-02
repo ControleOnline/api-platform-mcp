@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace ControleOnline\Service;
 
 use ControleOnline\Entity\People;
+use ControleOnline\Entity\PeopleLink;
+use ControleOnline\Entity\Phone;
 use ControleOnline\Entity\Task;
 use ControleOnline\Entity\TaskInteration;
 use Doctrine\ORM\EntityManagerInterface;
@@ -27,6 +29,8 @@ class McpChatAdminTools
     public const NAMES = [self::FIND_CLIENT, self::CREATE_TICKET, self::CREATE_ISSUE];
     public const TICKET_TYPES = ['support', 'relationship'];
     public const DEFAULT_REPO = 'app-community';
+    /** Screen of the request ({id}); env TICKET_URL overrides (app-community#1785). */
+    public const DEFAULT_TICKET_URL = 'https://ia.controleonline.com/ticket/{id}';
 
     /** @var callable(string, string, array<string, mixed>): array{status: int, body: array<string, mixed>} */
     private $http;
@@ -47,7 +51,8 @@ class McpChatAdminTools
             [
                 'name' => self::FIND_CLIENT,
                 'description' => 'Super admin only: find companies or people of the platform by name, CNPJ/CPF or phone '
-                    . '(returns up to 8 with people_id). Use it before creating a request on behalf of a client.',
+                    . '(returns up to 8 with people_id; companies come with their contacts: people_id, name, link and '
+                    . 'whether they have WhatsApp). Use it before creating a request on behalf of a client.',
                 'schema' => ['type' => 'object', 'properties' => [
                     'query' => ['type' => 'string', 'description' => 'Name, CNPJ/CPF or phone of the client.'],
                 ], 'required' => ['query'], 'additionalProperties' => false],
@@ -55,10 +60,14 @@ class McpChatAdminTools
             [
                 'name' => self::CREATE_TICKET,
                 'description' => 'Super admin only: open a support or relationship (sales) request on behalf of a client. '
-                    . 'First show the super admin the client, type, title and summary and ask for confirmation; call with '
-                    . 'confirm=true only after he confirms.',
+                    . 'When he says who asked for it (a contact of the client), pass contact_id: the request is opened '
+                    . 'for that contact (the client goes in the notes) and its answers go to his WhatsApp. First show the super admin the client, contact, type, title and '
+                    . 'summary and ask for confirmation; call with confirm=true only after he confirms. Then send him the '
+                    . 'link of the request returned by the tool.',
                 'schema' => ['type' => 'object', 'properties' => [
                     'client_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'people_id from find_client.'],
+                    'contact_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Optional: people_id of the contact who asked (from the contacts of find_client).'],
+                    'contact_phone' => ['type' => 'string', 'description' => 'Optional: WhatsApp of the contact (with DDD) when he has none registered.'],
                     'type' => ['type' => 'string', 'enum' => self::TICKET_TYPES],
                     'title' => ['type' => 'string', 'description' => 'Short title (max 50 chars).'],
                     'summary' => ['type' => 'string', 'description' => 'What the client needs, for the team.'],
@@ -122,12 +131,17 @@ class McpChatAdminTools
         $rows = [];
         foreach ($qb->getQuery()->getResult() as $people) {
             if ($people instanceof People) {
-                $rows[] = [
+                $row = [
                     'people_id' => (int) $people->getId(),
                     'name' => (string) $people->getName(),
                     'alias' => (string) $people->getAlias(),
                     'type' => (string) $people->getPeopleType(),
+                    'whatsapp' => self::phones($people) !== [],
                 ];
+                if ($people->getPeopleType() === 'J') {
+                    $row['contacts'] = $this->contacts($people);
+                }
+                $rows[] = $row;
             }
         }
 
@@ -149,18 +163,48 @@ class McpChatAdminTools
         if (!$client instanceof People) {
             throw new \InvalidArgumentException('client_id not found: use find_client first.');
         }
+        $contact = null;
+        if (!empty($args['contact_id'])) {
+            $contact = $this->em->getRepository(People::class)->find((int) $args['contact_id']);
+            if (!$contact instanceof People) {
+                throw new \InvalidArgumentException('contact_id not found: use the contacts of find_client.');
+            }
+        }
+        $newPhone = self::normalizePhone((string) ($args['contact_phone'] ?? ''));
+        if (($args['contact_phone'] ?? '') !== '' && $newPhone === null) {
+            throw new \InvalidArgumentException('contact_phone must have DDD and number (10 or 11 digits, or 55 + DDD + number).');
+        }
+        $phones = $contact ? self::phones($contact) : [];
+        if ($newPhone !== null && !in_array($newPhone, $phones, true)) {
+            $phones[] = $newPhone;
+        }
+        $whom = $contact ? ', contact ' . $contact->getName() . ($phones !== [] ? ' (WhatsApp ' . implode(', ', $phones) . ')' : ' (NO WhatsApp: answers will not reach him; ask for his number in contact_phone)') : '';
         if (($args['confirm'] ?? false) !== true) {
-            return 'NOT CREATED. Confirm with the super admin first: client ' . $client->getName() . " (#{$client->getId()}), "
+            return 'NOT CREATED. Confirm with the super admin first: client ' . $client->getName() . " (#{$client->getId()}){$whom}, "
                 . ($type === 'support' ? 'suporte' : 'comercial') . ", \"{$title}\". Then call again with confirm=true.";
+        }
+        if ($contact && $newPhone !== null && !in_array($newPhone, self::phones($contact), true)) {
+            $this->addPhone($contact, $newPhone);
         }
 
         $task = new Task();
         $task->setType($type);
         $task->setName(mb_substr($title, 0, 50));
         $task->setRegisteredBy($admin);
-        $task->setClient($client);
+        // The request is the contact's (his WhatsApp gets the answers); without a contact, the client's.
+        $task->setClient($contact ?? $client);
         $task->setProvider($company);
         $task->setTaskStatus($this->statusService->discoveryStatus('open', 'open', $type));
+        if ($phones !== []) {
+            // Public answers of the request go to the contact's WhatsApp, through the connection of this conversation.
+            $announce = $phones;
+            foreach ((array) $conversation->getAnnounce(true) as $value) {
+                if (is_string($value) && str_starts_with($value, TaskInterationService::CONNECTION_MARKER)) {
+                    $announce[] = $value;
+                }
+            }
+            $task->setAnnounce($announce);
+        }
         $this->em->persist($task);
         $this->em->flush();
         if (!$task->getTaskFor() && $this->ticketRules) {
@@ -171,10 +215,17 @@ class McpChatAdminTools
         }
         $note = new TaskInteration();
         $note->setTask($task);
-        $note->setRegisteredBy($admin);
+        // Written as the company (its AI): the super admin is not necessarily a responder of the request.
+        $note->setRegisteredBy($company);
         $note->setType('comment');
         $note->setVisibility('private');
-        $note->setBody(sprintf('[Aberto por %s via IA, conversa #%d] %s', $admin->getName(), $conversation->getId(), $summary));
+        $note->setBody(sprintf(
+            '[Aberto por %s via IA, conversa #%d%s] %s',
+            $admin->getName(),
+            $conversation->getId(),
+            $contact ? ', solicitado por ' . $contact->getName() . ' (' . $client->getName() . ')' : '',
+            $summary,
+        ));
         $note->setStatus('done');
         $note->setRead(0);
         $note->setNotified(0);
@@ -182,7 +233,72 @@ class McpChatAdminTools
         $this->em->flush();
 
         return 'OK: request #' . $task->getId() . ' (' . ($type === 'support' ? 'suporte' : 'comercial') . ') opened for '
-            . $client->getName() . ($task->getTaskFor() ? ', responsible ' . $task->getTaskFor()->getName() : '') . '.';
+            . ($contact ? $contact->getName() . ' (' . $client->getName() . ')' : $client->getName()) . ($task->getTaskFor() ? ', responsible ' . $task->getTaskFor()->getName() : '')
+            . ($contact && $phones !== [] ? '. The answers go to the WhatsApp of ' . $contact->getName()
+                . ' (Meta only delivers free messages up to 24h after his last message to us)' : '')
+            . '. Link (send it to the super admin): ' . self::ticketUrl((int) $task->getId());
+    }
+
+    public static function ticketUrl(int $id): string
+    {
+        $base = self::env('TICKET_URL') ?: self::DEFAULT_TICKET_URL;
+
+        return str_contains($base, '{id}') ? str_replace('{id}', (string) $id, $base) : rtrim($base, '/') . '/' . $id;
+    }
+
+    /** WhatsApp numbers of a person (DDI + DDD + number). @return list<string> */
+    public static function phones(People $people): array
+    {
+        $out = [];
+        foreach ($people->getPhone() ?? [] as $phone) {
+            if ($phone instanceof Phone && $phone->getPhone() > 0) {
+                $out[] = $phone->getDdi() . $phone->getDdd() . $phone->getPhone();
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
+    /** "(11) 91234-5678", "5511912345678" -> "5511912345678"; null when it is not a Brazilian mobile/landline. */
+    public static function normalizePhone(string $raw): ?string
+    {
+        $digits = preg_replace('/\D+/', '', $raw) ?? '';
+        if (strlen($digits) === 10 || strlen($digits) === 11) {
+            $digits = '55' . $digits;
+        }
+
+        return preg_match('/^55\d{10,11}$/', $digits) === 1 ? $digits : null;
+    }
+
+    private function addPhone(People $people, string $digits): void
+    {
+        $phone = new Phone();
+        $phone->setDdi((int) substr($digits, 0, 2));
+        $phone->setDdd((int) substr($digits, 2, 2));
+        $phone->setPhone((int) substr($digits, 4));
+        $phone->setPeople($people);
+        $this->em->persist($phone);
+        $people->getPhone()?->add($phone);
+    }
+
+    /** People linked to a company (employees, owners...), up to 15. @return list<array<string, mixed>> */
+    private function contacts(People $company): array
+    {
+        $out = [];
+        $links = $this->em->getRepository(PeopleLink::class)->findBy(['company' => $company, 'enable' => true], null, 15);
+        foreach ($links as $link) {
+            $people = $link->getPeople();
+            if ($people instanceof People && $people->getId() !== $company->getId()) {
+                $out[] = [
+                    'people_id' => (int) $people->getId(),
+                    'name' => trim($people->getName() . ' ' . $people->getAlias()),
+                    'link' => (string) $link->getLinkType(),
+                    'whatsapp' => self::phones($people) !== [],
+                ];
+            }
+        }
+
+        return $out;
     }
 
     /** @param array<string, mixed> $args */
