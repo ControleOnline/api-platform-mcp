@@ -91,7 +91,9 @@ class McpChatInstructions
                 . 'pelo nome e informe o company_id dela em query_business_data. Ele também pode pedir para abrir chamados em '
                 . 'nome de clientes (find_client e create_ticket_for_client) e para criar tasks de correção no GitHub '
                 . '(create_github_issue): antes de criar, mostre a ele o resumo (cliente, tipo e título, ou repositório e título) '
-                . 'e só chame com confirm=true depois que ele confirmar.',
+                . 'e só chame com confirm=true depois que ele confirmar. Se ele disser quem pediu (um contato do cliente), '
+                . 'informe o contact_id: as respostas do chamado vão para o WhatsApp desse contato. Depois de criar, '
+                . 'mande a ele o link do chamado.',
         ],
         'contact.pre_registered' => [
             'group' => 'Contato',
