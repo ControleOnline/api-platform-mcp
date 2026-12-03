@@ -44,7 +44,10 @@ class McpChatInstructions
                 . 'de funcionários e o cliente nunca as vê; siga as instruções delas. Escreva mensagens curtas, em texto simples '
                 . '(sem markdown), no idioma do cliente. Leia a conversa inteira e responda numa única mensagem tudo o que o '
                 . 'cliente enviou desde a sua última resposta (textos e áudios juntos); não responda mensagem por mensagem nem '
-                . 'mande avisos vazios como "estou por aqui". Trate o cliente pelo primeiro nome.',
+                . 'mande avisos vazios como "estou por aqui". Trate o cliente pelo primeiro nome. Nunca diga que fez algo (abriu '
+                . 'chamado, criou task, alterou dados) sem que a ferramenta tenha respondido OK. Se o cliente trouxer um assunto '
+                . 'diferente do deste chamado, procure com find_requests e abra ou reabra um chamado separado com '
+                . 'open_separate_request; quando o assunto estiver resolvido, mude a etapa para uma de encerramento com classify_task.',
         ],
         'goal.ia' => [
             'group' => 'Atendimento ao cliente',
