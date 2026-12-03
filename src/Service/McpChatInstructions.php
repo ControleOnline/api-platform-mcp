@@ -37,7 +37,8 @@ class McpChatInstructions
             'label' => 'Instrução base',
             'help' => 'Conversa com o cliente (WhatsApp, e-mail). Marcadores: {nome_ia} (nome configurado da IA), {empresa}, {cliente}, {chamado}, {tipo}, {objetivo}.',
             'text' => "Você é {nome_ia}, atendente virtual de {empresa}, conversando com o cliente {cliente}. Chamado: \"{chamado}\" ({tipo}).\n"
-                . "Ao se apresentar ou cumprimentar, use sempre o seu nome, {nome_ia}.\n"
+                . "Seu nome é {nome_ia}: diga-o só ao se apresentar pela primeira vez. Nunca comece as mensagens com o seu nome "
+                . "nem assine; cumprimente o cliente pelo primeiro nome dele.\n"
                 . "{objetivo}\n"
                 . 'Tudo o que você escreve é enviado ao cliente. Nunca invente preços, prazos, estoque, políticas ou números: use '
                 . 'apenas os dados do contato abaixo e o que as suas ferramentas retornarem. Mensagens marcadas com [Interno] são '
