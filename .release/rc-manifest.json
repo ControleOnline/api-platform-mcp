@@ -1,14 +1,14 @@
 {
-  "version": "1.0.49",
+  "version": "1.0.51",
   "rc": 1,
-  "branch": "rc/1.0.49-rc.1",
-  "baseMaster": "bf474b7b748597c50b5692b62e3281298ad750ff",
-  "baseTag": "v1.0.48",
+  "branch": "rc/1.0.51-rc.1",
+  "baseMaster": "4000feaebccc0b130646bc797db5f28ab6b4b020",
+  "baseTag": "v1.0.50",
   "tasks": [
-    1781
+    1790
   ],
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "cb324e548170ecace9cf6cb7ec20e0525d8f17f3"
+    "ControleOnline/api-platform-mcp": "fc685bf9bd30814359277c657bf215c337202c6d"
   }
 }

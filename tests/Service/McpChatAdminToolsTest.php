@@ -25,7 +25,10 @@ final class McpChatAdminToolsTest extends TestCase
         self::assertTrue(McpChatAdminTools::allowedRepository('api-platform-mcp'));
         self::assertTrue(McpChatAdminTools::allowedRepository('ui-crm'));
         self::assertFalse(McpChatAdminTools::allowedRepository('../other/repo'));
-        self::assertFalse(McpChatAdminTools::allowedRepository('random-repo'));
+        self::assertTrue(McpChatAdminTools::allowedRepository('lave-go'));
+        self::assertTrue(McpChatAdminTools::allowedRepository('app-lave-go'));
+        self::assertFalse(McpChatAdminTools::allowedRepository('other/repo'));
+        self::assertFalse(McpChatAdminTools::allowedRepository(''));
     }
 
     public function testNothingIsCreatedWithoutConfirmation(): void
