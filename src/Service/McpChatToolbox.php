@@ -52,7 +52,11 @@ class McpChatToolbox
             $superAdmin = $this->contact !== null && $task !== null && $this->contact->superAdmin($task) !== null;
             $tools = $superAdmin ? [$this->classifyDefinition($task)] : [$this->handoffDefinition($task), $this->classifyDefinition($task)];
             if ($this->contact !== null && $task !== null) {
-                $tools[] = $this->registerDefinition();
+                // Pre-registration only for contacts still being identified: never on an identified contact
+                // nor on the super admin, whose messages may quote third parties (app-community#1797).
+                if (!$superAdmin && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified') {
+                    $tools[] = $this->registerDefinition();
+                }
                 if ($this->contact->dataUser($task) !== null) {
                     array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
                 }
@@ -108,7 +112,9 @@ class McpChatToolbox
                         => 'NOT DONE: you are talking to the super admin; keep the conversation with him (no handoff).',
                     $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
                     $name === 'classify_task' => $this->classify($task, $args),
-                    $name === McpChatContact::REGISTER_TOOL && $this->contact !== null => $this->registerContact($task, $company, $args),
+                    $name === McpChatContact::REGISTER_TOOL && $this->contact !== null
+                        && $this->contact->superAdmin($task) === null
+                        && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified' => $this->registerContact($task, $company, $args),
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
                     in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
                     in_array($name, McpChatAdminTools::NAMES, true) && $this->adminTools !== null && ($admin = $this->contact?->superAdmin($task)) !== null
