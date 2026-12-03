@@ -41,6 +41,7 @@ class McpChatToolbox
         private readonly ?\ControleOnline\Service\TicketRulesService $ticketRules = null,
         private readonly ?McpChatContact $contact = null,
         private readonly ?McpChatAdminTools $adminTools = null,
+        private readonly ?McpChatRequestTools $requestTools = null,
     ) {
     }
 
@@ -51,8 +52,16 @@ class McpChatToolbox
             // The super admin talks to the AI itself: no handoff to humans (app-community#1789).
             $superAdmin = $this->contact !== null && $task !== null && $this->contact->superAdmin($task) !== null;
             $tools = $superAdmin ? [$this->classifyDefinition($task)] : [$this->handoffDefinition($task), $this->classifyDefinition($task)];
+            // One request per subject: look for existing ones and open/reopen separate ones (app-community#1797).
+            if ($this->requestTools !== null && $task !== null && $task->getClient() !== null) {
+                array_push($tools, ...$this->requestTools->definitions());
+            }
             if ($this->contact !== null && $task !== null) {
-                $tools[] = $this->registerDefinition();
+                // Pre-registration only for contacts still being identified: never on an identified contact
+                // nor on the super admin, whose messages may quote third parties (app-community#1797).
+                if (!$superAdmin && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified') {
+                    $tools[] = $this->registerDefinition();
+                }
                 if ($this->contact->dataUser($task) !== null) {
                     array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
                 }
@@ -108,7 +117,10 @@ class McpChatToolbox
                         => 'NOT DONE: you are talking to the super admin; keep the conversation with him (no handoff).',
                     $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
                     $name === 'classify_task' => $this->classify($task, $args),
-                    $name === McpChatContact::REGISTER_TOOL && $this->contact !== null => $this->registerContact($task, $company, $args),
+                    in_array($name, McpChatRequestTools::NAMES, true) && $this->requestTools !== null => $this->requestTools->execute($name, $args, $task, $company),
+                    $name === McpChatContact::REGISTER_TOOL && $this->contact !== null
+                        && $this->contact->superAdmin($task) === null
+                        && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified' => $this->registerContact($task, $company, $args),
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
                     in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
                     in_array($name, McpChatAdminTools::NAMES, true) && $this->adminTools !== null && ($admin = $this->contact?->superAdmin($task)) !== null
@@ -256,12 +268,27 @@ class McpChatToolbox
         return array_values(array_unique($names));
     }
 
+    /** "novo = open, proposta = pending, ganho = closed": tells the AI which stage ends the request. */
+    private function stageMeaning(?Task $task): string
+    {
+        if (!$task || $task->getType() === 'ia') {
+            return '';
+        }
+        $parts = [];
+        foreach ($this->em->getRepository(Status::class)->findBy(['context' => $task->getType()]) as $status) {
+            $parts[(string) $status->getStatus()] = $status->getStatus() . ' = ' . $status->getRealStatus();
+        }
+
+        return $parts === [] ? '' : 'Stages: ' . implode(', ', $parts) . '.';
+    }
+
     private function classifyDefinition(?Task $task): array
     {
         $statuses = $this->statusNames($task);
         $properties = ['title' => ['type' => 'string', 'description' => 'Short title for the ticket (max 50 chars).']];
         if ($statuses !== []) {
-            $properties['status'] = ['type' => 'string', 'enum' => $statuses, 'description' => 'Current stage of this ticket.'];
+            $properties['status'] = ['type' => 'string', 'enum' => $statuses, 'description' => 'Current stage of this ticket. '
+                . $this->stageMeaning($task) . ' When the subject is resolved (the customer confirms or has nothing else), move it to a closed stage.'];
         }
 
         return [

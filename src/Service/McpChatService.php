@@ -295,6 +295,13 @@ class McpChatService
             return;
         }
 
+        // One answer per burst of customer messages (app-community#1797).
+        if ($channel === McpChatToolbox::CHANNEL_CUSTOMER && $userInteraction !== null && !$this->burstAllowsAnswer($task, $userInteraction)) {
+            $this->setStatus($userInteraction, 'done');
+
+            return;
+        }
+
         $toolsUsed = [];
         // The AI speaks as the AI person of this kind of request, named in the MANAGER (e.g. "Tião").
         $aiName = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->aiAuthor($task, $company)->getName() : '';
@@ -524,6 +531,50 @@ class McpChatService
     }
 
     /** @return list<TaskInteration> oldest first */
+    /**
+     * Waits while the customer is still sending (or an audio is being transcribed) and tells whether this
+     * job answers the burst: false when a newer customer message or an answer after it already exists.
+     */
+    private function burstAllowsAnswer(Task $task, TaskInteration $trigger): bool
+    {
+        $provider = $task->getProvider();
+        $clientId = (int) $task->getClient()?->getId();
+        for ($guard = 0; $guard < 20; $guard++) {
+            $rows = [];
+            $assistantIds = $provider instanceof People ? [(int) $provider->getId()] : [];
+            foreach ($this->em->getConnection()->fetchAllAssociative(
+                'SELECT ti.id, ti.registered_by_id, ti.visibility, ti.body, ti.created_at, f.file_type '
+                . 'FROM task_interations ti LEFT JOIN files f ON f.id = ti.file_id '
+                . "WHERE ti.task_id = ? AND ti.type = 'comment' ORDER BY ti.id DESC LIMIT 30",
+                [(int) $task->getId()],
+            ) as $r) {
+                $author = (int) $r['registered_by_id'];
+                if ($author !== $clientId && $provider instanceof People && !in_array($author, $assistantIds, true)) {
+                    $by = $this->em->getRepository(People::class)->find($author);
+                    if ($by instanceof People && $this->attendance?->isAiPeople($provider, $by)) {
+                        $assistantIds[] = $author;
+                    }
+                }
+                $rows[] = [
+                    'id' => (int) $r['id'],
+                    'author' => $author,
+                    'public' => $r['visibility'] === 'public',
+                    'audio' => $r['file_type'] === 'audio',
+                    'body' => (string) $r['body'],
+                    'at' => strtotime((string) $r['created_at']) ?: time(),
+                ];
+            }
+            $decision = McpChatBurst::decide(array_reverse($rows), (int) $trigger->getId(), $clientId, $assistantIds, time());
+            if (!is_int($decision)) {
+                return $decision === McpChatBurst::ANSWER;
+            }
+            sleep(max(1, $decision));
+            $this->ensureConnection();
+        }
+
+        return true;
+    }
+
     private function recentInteractions(Task $task): array
     {
         $rows = $this->em->getRepository(TaskInteration::class)->findBy(
