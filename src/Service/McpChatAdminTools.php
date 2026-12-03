@@ -86,7 +86,7 @@ class McpChatAdminTools
                     . 'repository it searches the whole organization. Answer with the total and the most recent ones (number, '
                     . 'title, repository, link).',
                 'schema' => ['type' => 'object', 'properties' => [
-                    'repository' => ['type' => 'string', 'description' => 'Optional: app-community, api-community, api-platform-*, ui-*.'],
+                    'repository' => ['type' => 'string', 'description' => 'Optional: any ControleOnline repository, e.g. app-community, api-community, api-platform-*, ui-*, lave-go, lave-go-api, app-lave-go.'],
                     'state' => ['type' => 'string', 'enum' => ['open', 'closed']],
                     'query' => ['type' => 'string', 'description' => 'Optional words to search in title/body.'],
                     'label' => ['type' => 'string', 'description' => 'Optional label.'],
@@ -99,7 +99,7 @@ class McpChatAdminTools
                     . 'Default repository app-community. Show him the title and description and ask for confirmation; call '
                     . 'with confirm=true only after he confirms. Answer with the issue link.',
                 'schema' => ['type' => 'object', 'properties' => [
-                    'repository' => ['type' => 'string', 'description' => 'app-community (default), api-platform-*, ui-*, api-community.'],
+                    'repository' => ['type' => 'string', 'description' => 'Any ControleOnline repository: app-community (default), api-community, api-platform-*, ui-*, or a client system such as lave-go, lave-go-api, app-lave-go.'],
                     'title' => ['type' => 'string'],
                     'body' => ['type' => 'string', 'description' => 'What happens, steps to reproduce, expected behavior.'],
                     'confirm' => ['type' => 'boolean', 'description' => 'true only after the super admin confirmed.'],
@@ -333,7 +333,7 @@ class McpChatAdminTools
     {
         $repo = trim((string) ($args['repository'] ?? '')) ?: self::DEFAULT_REPO;
         if (!self::allowedRepository($repo)) {
-            throw new \InvalidArgumentException('Repository not allowed: use app-community, api-community, api-platform-* or ui-*.');
+            throw new \InvalidArgumentException('Repository name invalid: use the name of a ControleOnline repository, e.g. app-community or lave-go.');
         }
         $title = trim((string) ($args['title'] ?? ''));
         $body = trim((string) ($args['body'] ?? ''));
@@ -357,7 +357,7 @@ class McpChatAdminTools
     {
         $repo = trim((string) ($args['repository'] ?? ''));
         if ($repo !== '' && !self::allowedRepository($repo)) {
-            throw new \InvalidArgumentException('Repository not allowed: use app-community, api-community, api-platform-* or ui-*.');
+            throw new \InvalidArgumentException('Repository name invalid: use the name of a ControleOnline repository, e.g. app-community or lave-go.');
         }
         $state = ($args['state'] ?? 'open') === 'closed' ? 'closed' : 'open';
         $terms = ['is:issue', 'is:' . $state, $repo !== '' ? 'repo:ControleOnline/' . $repo : 'org:ControleOnline'];
@@ -390,7 +390,9 @@ class McpChatAdminTools
 
     public static function allowedRepository(string $repo): bool
     {
-        return preg_match('/^(app-community|api-community|api-platform-[a-z0-9-]+|ui-[a-z0-9-]+|whatsapp-sdk-php|api-whisper)$/', $repo) === 1;
+        // Any repository of the ControleOnline organization (the token only reaches it): app-community, the
+        // api-platform-* / ui-* modules, client systems such as lave-go, lave-go-api, app-lave-go (app-community#1796).
+        return preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/', $repo) === 1 && !str_contains($repo, '..');
     }
 
     /** @return array{status: int, body: array<string, mixed>} */
