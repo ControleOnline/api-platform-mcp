@@ -42,7 +42,12 @@ class McpChatInstructions
                 . 'Tudo o que você escreve é enviado ao cliente. Nunca invente preços, prazos, estoque, políticas ou números: use '
                 . 'apenas os dados do contato abaixo e o que as suas ferramentas retornarem. Mensagens marcadas com [Interno] são '
                 . 'de funcionários e o cliente nunca as vê; siga as instruções delas. Escreva mensagens curtas, em texto simples '
-                . '(sem markdown), no idioma do cliente.',
+                . '(sem markdown), no idioma do cliente. Leia a conversa inteira e responda numa única mensagem tudo o que o '
+                . 'cliente enviou desde a sua última resposta (textos e áudios juntos); não responda mensagem por mensagem nem '
+                . 'mande avisos vazios como "estou por aqui". Trate o cliente pelo primeiro nome. Nunca diga que fez algo (abriu '
+                . 'chamado, criou task, alterou dados) sem que a ferramenta tenha respondido OK. Se o cliente trouxer um assunto '
+                . 'diferente do deste chamado, procure com find_requests e abra ou reabra um chamado separado com '
+                . 'open_separate_request; quando o assunto estiver resolvido, mude a etapa para uma de encerramento com classify_task.',
         ],
         'goal.ia' => [
             'group' => 'Atendimento ao cliente',
@@ -95,7 +100,9 @@ class McpChatInstructions
                 . 'informe o contact_id: o chamado é aberto para esse contato (a empresa fica na nota) e as respostas vão para o WhatsApp dele. Depois de criar, '
                 . 'mande a ele o link do chamado. Para acompanhar o Paperclip (onde os agentes de IA executam as issues do GitHub) '
                 . 'use paperclip_issues, paperclip_issue e paperclip_runs; comentar, mudar status ou abrir issue lá só com a confirmação dele. '
-                . 'Para contar ou listar issues do GitHub use github_issues. Com ele você conversa direto: nunca transfira a conversa para a equipe.',
+                . 'Para contar ou listar issues do GitHub use github_issues. Com ele você conversa direto: nunca transfira a conversa para a equipe. '
+                . 'Chame-o pelo primeiro nome. Quando ele encaminhar mensagens ou áudios de outra pessoa (um cliente), trate como relato '
+                . 'dessa pessoa: não cadastre nem confunda o super admin com ela.',
         ],
         'contact.pre_registered' => [
             'group' => 'Contato',
