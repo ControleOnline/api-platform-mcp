@@ -42,6 +42,7 @@ class McpChatToolbox
         private readonly ?McpChatContact $contact = null,
         private readonly ?McpChatAdminTools $adminTools = null,
         private readonly ?McpChatRequestTools $requestTools = null,
+        private readonly ?McpChatTenantBridge $tenantBridge = null,
     ) {
     }
 
@@ -122,7 +123,7 @@ class McpChatToolbox
                         && $this->contact->superAdmin($task) === null
                         && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified' => $this->registerContact($task, $company, $args),
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
-                    in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
+                    in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->dataQuery($task, $name, $args),
                     in_array($name, McpChatAdminTools::NAMES, true) && $this->adminTools !== null && ($admin = $this->contact?->superAdmin($task)) !== null
                         => $this->adminTools->execute($name, $args, $task, $company, $admin),
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
@@ -209,6 +210,26 @@ class McpChatToolbox
         $this->em->flush();
 
         return 'OK: ' . implode(', ', $changes);
+    }
+
+    /**
+     * Read-only business data for the contact. A company with its own tenant (config tenant-domain,
+     * app-community#1784) is queried there, as the contact's user in that tenant.
+     *
+     * @param array<string, mixed> $args
+     */
+    private function dataQuery(Task $task, string $name, array $args): string
+    {
+        $companyId = (int) ($args['company_id'] ?? 0);
+        $contact = $task->getClient();
+        $tenant = $this->tenantBridge !== null && $companyId > 0 && $contact instanceof People
+            ? $this->tenantBridge->tenantDomain($companyId)
+            : null;
+        if ($tenant !== null && $name !== 'list_my_companies') {
+            return $this->tenantBridge->call($tenant, $contact, $companyId, $name, $args);
+        }
+
+        return $this->callMcp($name, $args);
     }
 
     private function callMcp(string $name, array $args): string

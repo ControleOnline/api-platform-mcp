@@ -46,6 +46,17 @@ services:
     ControleOnline\Service\McpChatRequestTools:
         autowire: true
 
+    # Companies with their own tenant: queries run there as the contact (app-community#1784)
+    ControleOnline\Service\McpChatTenantBridge:
+        autowire: true
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+            $runner: null
+
+    ControleOnline\Command\McpTenantCallCommand:
+        autowire: true
+        autoconfigure: true
+
     ControleOnline\Service\McpChatPrompts:
         autowire: true
 
