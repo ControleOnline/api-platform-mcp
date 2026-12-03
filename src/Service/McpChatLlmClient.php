@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace ControleOnline\Service;
 
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\TransferException;
+
 /**
  * Tool-use loop over the company's configured LLM (raw HTTP, keys stay server-side).
  *
@@ -399,22 +403,30 @@ class McpChatLlmClient
         if ($payload === false) {
             throw new \RuntimeException('Failed to encode AI request');
         }
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_POSTFIELDS => $payload,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS,
-            CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
-        ]);
-        $raw = curl_exec($ch);
-        $errno = curl_errno($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        if ($errno !== 0 || !is_string($raw)) {
-            throw new McpChatProviderUnavailableException('AI provider request failed (curl ' . $errno . ')', timedOut: $errno === CURLE_OPERATION_TIMEDOUT);
+        // Guzzle instead of curl (app-community#1790); "Name: value" headers become an array.
+        $headerMap = [];
+        foreach ($headers as $line) {
+            [$name, $value] = array_map('trim', explode(':', $line, 2)) + [1 => ''];
+            if ($name !== '') {
+                $headerMap[$name] = $value;
+            }
         }
+        try {
+            $response = (new Client())->post($url, [
+                'headers' => $headerMap,
+                'body' => $payload,
+                'timeout' => self::TIMEOUT_SECONDS,
+                'connect_timeout' => self::CONNECT_TIMEOUT_SECONDS,
+                'http_errors' => false,
+            ]);
+        } catch (TransferException $e) {
+            $errno = $e instanceof RequestException ? (int) ($e->getHandlerContext()['errno'] ?? 0) : 0;
+            $timedOut = $errno === 28 || str_contains(strtolower($e->getMessage()), 'timed out');
+            throw new McpChatProviderUnavailableException('AI provider request failed (' . ($errno ?: 'network') . ')', timedOut: $timedOut);
+        }
+        $raw = (string) $response->getBody();
+        $status = $response->getStatusCode();
+
         // Quota used up (429 "exceeded your current quota"): waiting does not help, move to the next model.
         if ($status === 429 && str_contains($raw, 'quota')) {
             throw new McpChatProviderUnavailableException('AI quota exceeded HTTP 429: ' . mb_substr($raw, 0, 200), modelGone: true);
