@@ -42,6 +42,10 @@ services:
     ControleOnline\Service\McpChatToolbox:
         autowire: true
 
+    # One request per subject in customer conversations (app-community#1797)
+    ControleOnline\Service\McpChatRequestTools:
+        autowire: true
+
     ControleOnline\Service\McpChatPrompts:
         autowire: true
 
