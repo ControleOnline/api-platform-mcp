@@ -53,6 +53,7 @@ class McpChatService
         private readonly ?\ControleOnline\Service\TicketAttendanceService $attendance = null,
         private readonly ?McpChatContact $contact = null,
         private readonly ?McpChatInstructions $instructions = null,
+        private readonly ?McpKnowledgeBase $knowledge = null,
     ) {
     }
 
@@ -428,7 +429,9 @@ class McpChatService
     /** @return array<string, mixed> */
     public function getProvidersConfigForUi(?int $companyId = null): array
     {
-        return $this->providers->forUi($this->resolveCompany($companyId));
+        $company = $this->resolveCompany($companyId);
+
+        return $this->providers->forUi($company) + ['knowledge' => $this->knowledge?->forUi($company)];
     }
 
     /** Every instruction of the company's AI, with its default (agents configuration, app-community#1771). */
@@ -449,9 +452,16 @@ class McpChatService
     }
 
     /** @return array{config_id: int} */
-    public function saveProvidersConfig(array $providers, ?int $companyId = null): array
+    public function saveProvidersConfig(array $providers, ?int $companyId = null, ?array $knowledgeSources = null): array
     {
-        return $this->providers->save($this->resolveCompany($companyId), $providers);
+        $company = $this->resolveCompany($companyId);
+        $saved = $providers !== [] ? $this->providers->save($company, $providers) : [];
+        if ($knowledgeSources !== null) {
+            $saved['knowledge_sources'] = ($this->knowledge ?? throw new \RuntimeException('Knowledge base is not configured'))
+                ->save($company, $knowledgeSources);
+        }
+
+        return $saved;
     }
 
     public function isInternalChat(?Task $task): bool

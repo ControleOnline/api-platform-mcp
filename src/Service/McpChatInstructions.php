@@ -50,6 +50,16 @@ class McpChatInstructions
                 . 'diferente do deste chamado, procure com find_requests e abra ou reabra um chamado separado com '
                 . 'open_separate_request; quando o assunto estiver resolvido, mude a etapa para uma de encerramento com classify_task.',
         ],
+        'knowledge' => [
+            'group' => 'Atendimento ao cliente',
+            'label' => 'Base de conhecimento',
+            'help' => 'Usada quando a empresa tem fontes na base de conhecimento (wiki, site) na configuração das IAs.',
+            'text' => 'Quando o cliente perguntar como fazer algo, como algo funciona ou trouxer uma dúvida que a documentação '
+                . 'da empresa pode responder, procure primeiro na base de conhecimento com knowledge_search (palavras-chave '
+                . 'curtas) e leia o artigo mais relevante com knowledge_get. Se o artigo responder, explique ao cliente o passo a passo com base nele, '
+                . 'em texto simples e curto, e envie o link do artigo (o campo url) no fim da mensagem. Não invente passos que '
+                . 'não estão no artigo. Se não encontrar nada que responda, siga o atendimento normalmente sem citar a base de conhecimento.',
+        ],
         'goal.ia' => [
             'group' => 'Atendimento ao cliente',
             'label' => 'Objetivo: chamado ainda sem tipo (IA)',

@@ -13,8 +13,10 @@ use ControleOnline\Entity\TaskInteration;
  */
 class McpChatPrompts
 {
-    public function __construct(private readonly ?McpChatInstructions $instructions = null)
-    {
+    public function __construct(
+        private readonly ?McpChatInstructions $instructions = null,
+        private readonly ?McpChatToolbox $toolbox = null,
+    ) {
     }
 
     /**
@@ -42,6 +44,10 @@ class McpChatPrompts
             // Who the contact is and what the AI may look up for them (app-community#1768).
             if (trim($contact) !== '') {
                 $base .= "\n" . trim($contact);
+            }
+            if ($this->toolbox?->knowledgeCompany($task) !== null) {
+                $base .= "
+" . $texts['knowledge'];
             }
             if ($trigger === 'assign') {
                 $base .= "\n" . $texts['assign'];
