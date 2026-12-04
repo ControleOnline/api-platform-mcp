@@ -13,6 +13,8 @@ class McpKnowledgeMediaWiki implements McpKnowledgeSourceClient
     private const MAX_TEXT = 60000;
 
     private bool $loggedIn = false;
+    /** @var list<string> categories (without prefix) the source is limited to; empty = the whole wiki */
+    private array $categories;
 
     /** @param callable(string, string, array<string, mixed>): array{status: int, body: mixed} $http */
     public function __construct(
@@ -20,7 +22,12 @@ class McpKnowledgeMediaWiki implements McpKnowledgeSourceClient
         private readonly string $url,
         private readonly string $user = '',
         private readonly string $password = '',
+        array $categories = [],
     ) {
+        $this->categories = array_values(array_filter(array_map(
+            static fn ($c): string => trim((string) preg_replace('/^(Category|Categoria):/i', '', (string) $c)),
+            $categories,
+        )));
     }
 
     public function search(string $query, int $limit): array
@@ -31,9 +38,14 @@ class McpKnowledgeMediaWiki implements McpKnowledgeSourceClient
         if ($hits === []) {
             $hits = (array) ($this->api('GET', ['srwhat' => 'title'] + $params)['query']['search'] ?? []);
         }
+        $hits = array_values(array_filter($hits, 'is_array'));
+        $allowed = $this->allowedTitles(array_map(static fn (array $h): string => (string) ($h['title'] ?? ''), $hits));
         $out = [];
-        foreach (array_filter($hits, 'is_array') as $hit) {
+        foreach ($hits as $hit) {
             $title = (string) ($hit['title'] ?? '');
+            if (!in_array($title, $allowed, true)) {
+                continue;
+            }
             $out[] = ['id' => $title, 'title' => $title, 'url' => $this->pageUrl($title),
                 'snippet' => McpKnowledgeBase::plain((string) ($hit['snippet'] ?? ''), 300)];
         }
@@ -51,9 +63,54 @@ class McpKnowledgeMediaWiki implements McpKnowledgeSourceClient
         }
         $revision = $page['revisions'][0];
         $title = (string) ($page['title'] ?? $id);
+        if ($this->allowedTitles([$title]) === []) {
+            return null;
+        }
 
         return ['id' => $title, 'title' => $title, 'url' => $this->pageUrl($title), 'updated_at' => $revision['timestamp'] ?? null,
             'text' => mb_substr((string) ($revision['slots']['main']['content'] ?? $revision['content'] ?? ''), 0, self::MAX_TEXT)];
+    }
+
+    public function options(): array
+    {
+        $out = [];
+        $continue = [];
+        do {
+            $body = $this->api('GET', ['action' => 'query', 'list' => 'allcategories', 'aclimit' => 500] + $continue);
+            foreach ((array) ($body['query']['allcategories'] ?? []) as $category) {
+                $name = (string) ($category['*'] ?? $category['category'] ?? '');
+                if ($name !== '') {
+                    $out[] = ['value' => $name, 'label' => $name];
+                }
+            }
+            $continue = is_array($body['continue'] ?? null) ? $body['continue'] : [];
+        } while ($continue !== [] && count($out) < 2000);
+
+        return $out;
+    }
+
+    /**
+     * Titles that belong to one of the configured categories (all of them when there is no filter).
+     *
+     * @param list<string> $titles
+     * @return list<string>
+     */
+    private function allowedTitles(array $titles): array
+    {
+        $titles = array_values(array_filter($titles));
+        if ($this->categories === [] || $titles === []) {
+            return $titles;
+        }
+        $body = $this->api('GET', ['action' => 'query', 'prop' => 'categories', 'titles' => implode('|', array_slice($titles, 0, 50)),
+            'clcategories' => implode('|', array_map(static fn (string $c): string => 'Category:' . $c, $this->categories)), 'cllimit' => 'max']);
+        $allowed = [];
+        foreach ((array) ($body['query']['pages'] ?? []) as $page) {
+            if (is_array($page) && !empty($page['categories'])) {
+                $allowed[] = (string) ($page['title'] ?? '');
+            }
+        }
+
+        return $allowed;
     }
 
     /** Public link of a page; always https, even when the wiki reports an http server. */

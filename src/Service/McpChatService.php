@@ -451,6 +451,19 @@ class McpChatService
         return $this->instructions ?? throw new \RuntimeException('AI instructions are not configured');
     }
 
+    /**
+     * Post types / categories of a knowledge source being configured (app-community#1805).
+     *
+     * @param array<string, mixed> $source
+     * @return array{options: list<array{value: string, label: string}>}
+     */
+    public function knowledgeSourceOptions(array $source, ?int $companyId = null): array
+    {
+        $knowledge = $this->knowledge ?? throw new \RuntimeException('Knowledge base is not configured');
+
+        return ['options' => $knowledge->options($this->resolveCompany($companyId), $source)];
+    }
+
     /** @return array{config_id: int} */
     public function saveProvidersConfig(array $providers, ?int $companyId = null, ?array $knowledgeSources = null): array
     {
