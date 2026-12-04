@@ -14,6 +14,8 @@ use Doctrine\ORM\EntityManagerInterface;
  * Tools exposed to the LLM per channel.
  *
  * - web (internal /ai chat of an employee): read-only MCP business tools, run as that employee.
+ * - both channels, knowledge base (app-community#1805): knowledge_search / knowledge_get over the documentation sources
+ *   the company configured (MediaWiki, WordPress), so the AI answers from the articles and sends their links.
  * - customer (conversation with a customer over WhatsApp, e-mail or /ai): classify_task keeps the
  *   CRM/support ticket right; handoff_to_human turns the conversation into relationship (sales/CRM)
  *   or support and removes the AI; register_contact pre-registers an unknown contact. Business data
@@ -42,6 +44,7 @@ class McpChatToolbox
         private readonly ?McpChatContact $contact = null,
         private readonly ?McpChatAdminTools $adminTools = null,
         private readonly ?McpChatRequestTools $requestTools = null,
+        private readonly ?McpKnowledgeBase $knowledge = null,
     ) {
     }
 
@@ -55,6 +58,9 @@ class McpChatToolbox
             // One request per subject: look for existing ones and open/reopen separate ones (app-community#1797).
             if ($this->requestTools !== null && $task !== null && $task->getClient() !== null) {
                 array_push($tools, ...$this->requestTools->definitions());
+            }
+            if ($this->knowledgeCompany($task) !== null) {
+                array_push($tools, ...McpKnowledgeBase::definitions());
             }
             if ($this->contact !== null && $task !== null) {
                 // Pre-registration only for contacts still being identified: never on an identified contact
@@ -75,6 +81,9 @@ class McpChatToolbox
         }
 
         $tools = $this->mcpTools();
+        if ($this->knowledge?->hasSources($task?->getProvider()) === true) {
+            array_push($tools, ...McpKnowledgeBase::definitions());
+        }
         if ($this->tickets !== null) {
             $tools[] = $this->escalateDefinition();
         }
@@ -117,6 +126,8 @@ class McpChatToolbox
                         => 'NOT DONE: you are talking to the super admin; keep the conversation with him (no handoff).',
                     $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
                     $name === 'classify_task' => $this->classify($task, $args),
+                    in_array($name, McpKnowledgeBase::NAMES, true) && ($owner = $this->knowledgeCompany($task)) !== null
+                        => $this->knowledge->execute($owner, $name, $args),
                     in_array($name, McpChatRequestTools::NAMES, true) && $this->requestTools !== null => $this->requestTools->execute($name, $args, $task, $company),
                     $name === McpChatContact::REGISTER_TOOL && $this->contact !== null
                         && $this->contact->superAdmin($task) === null
@@ -128,6 +139,9 @@ class McpChatToolbox
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
                 };
             }
+            if (in_array($name, McpKnowledgeBase::NAMES, true) && $this->knowledge?->hasSources($company) === true) {
+                return $this->knowledge->execute($company, $name, $args);
+            }
             if ($name === 'handoff_to_human' && $this->tickets !== null) {
                 return $this->tickets->escalate($task, $company, (string) ($args['type'] ?? ''), (string) ($args['summary'] ?? ''));
             }
@@ -137,6 +151,14 @@ class McpChatToolbox
 
             return $this->callMcp($name, $args);
         };
+    }
+
+    /** Company whose knowledge base the customer conversation uses (the provider of the request), if it has sources. */
+    public function knowledgeCompany(?Task $task): ?People
+    {
+        $provider = $task?->getProvider();
+
+        return $this->knowledge?->hasSources($provider) === true ? $provider : null;
     }
 
     /**
