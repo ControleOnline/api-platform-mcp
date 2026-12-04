@@ -80,7 +80,9 @@ class McpChatController
         $providers = is_array($payload['providers'] ?? null) ? $payload['providers'] : [];
         $cid = isset($payload['company_id']) && is_numeric($payload['company_id']) ? (int) $payload['company_id'] : null;
         try {
-            return new JsonResponse($this->chatService->saveProvidersConfig($providers, $cid), Response::HTTP_OK, $this->corsHeaders());
+            $knowledge = is_array($payload['knowledge_sources'] ?? null) ? $payload['knowledge_sources'] : null;
+
+            return new JsonResponse($this->chatService->saveProvidersConfig($providers, $cid, $knowledge), Response::HTTP_OK, $this->corsHeaders());
         } catch (\Throwable $e) {
             return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST, $this->corsHeaders());
         }
