@@ -42,6 +42,12 @@ services:
     ControleOnline\Service\McpChatToolbox:
         autowire: true
 
+    # Knowledge base of the company: MediaWiki / WordPress sources set in the AI settings (app-community#1805)
+    ControleOnline\Service\McpKnowledgeBase:
+        autowire: true
+        arguments:
+            $http: null
+
     # One request per subject in customer conversations (app-community#1797)
     ControleOnline\Service\McpChatRequestTools:
         autowire: true
