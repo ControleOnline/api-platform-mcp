@@ -1,9 +1,9 @@
 {
-  "version": "1.0.57",
+  "version": "1.0.58",
   "rc": 1,
-  "branch": "rc/1.0.57-rc.1",
-  "baseMaster": "7dedf2bf873a450ba1ebb36eb212a8a316cf1f38",
-  "baseTag": "v1.0.56",
+  "branch": "rc/1.0.58-rc.1",
+  "baseMaster": "31951b074c617171b4e80476cb01f828cd60721e",
+  "baseTag": "v1.0.57",
   "tasks": [
     1805
   ],
