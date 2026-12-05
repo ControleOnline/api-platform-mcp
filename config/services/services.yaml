@@ -90,3 +90,9 @@ services:
     ControleOnline\Service\McpHandoffReviewRoutine:
         autowire: true
         autoconfigure: true
+
+    # Ticket manager where the AI opens tasks: GitHub, Jira, Trello or Notion (app-community#1819).
+    ControleOnline\Service\McpTicketManager:
+        autowire: true
+        arguments:
+            $http: null
