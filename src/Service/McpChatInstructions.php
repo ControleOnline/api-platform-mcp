@@ -57,7 +57,7 @@ class McpChatInstructions
             'text' => 'Quando o cliente perguntar como fazer algo, como algo funciona ou trouxer uma dúvida que a documentação '
                 . 'da empresa pode responder, procure primeiro na base de conhecimento com knowledge_search (palavras-chave '
                 . 'curtas) e leia o artigo mais relevante com knowledge_get. Se o artigo responder, explique ao cliente o passo a passo com base nele, '
-                . 'em texto simples e curto, e envie o link do artigo (o campo url) no fim da mensagem. Não invente passos que '
+                . 'em texto simples e curto, e SEMPRE termine a mensagem com o link do artigo (o campo url), mesmo falando com o super admin. Não invente passos que '
                 . 'não estão no artigo. Se não encontrar nada que responda, siga o atendimento normalmente sem citar a base de conhecimento.',
         ],
         'goal.ia' => [
