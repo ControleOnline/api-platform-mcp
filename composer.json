@@ -29,7 +29,7 @@
         "controleonline/people": "^1.0.9",
         "psr/log": "3.0.2",
         "controleonline/integration": "^1.0.6",
-        "controleonline/tasks": "^1.0.20"
+        "controleonline/tasks": "^1.0.22"
     },
     "require-dev": {
         "phpunit/phpunit": "^12.1",

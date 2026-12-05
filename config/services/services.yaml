@@ -96,3 +96,10 @@ services:
         autowire: true
         arguments:
             $http: null
+
+    # Smart triage (app-community#1813): the AI picks the department before the menu (api-platform-tasks).
+    ControleOnline\Service\McpConversationClassifier:
+        autowire: true
+
+    ControleOnline\Service\ConversationClassifierInterface:
+        alias: ControleOnline\Service\McpConversationClassifier
