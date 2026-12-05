@@ -13,6 +13,8 @@ class McpKnowledgeMediaWiki implements McpKnowledgeSourceClient
     private const MAX_TEXT = 60000;
 
     private bool $loggedIn = false;
+    /** Article path of the wiki ("/wiki/$1"); '' = classic index.php?title=, null = not asked yet. */
+    private ?string $articlePath = null;
     /** @var list<string> categories (without prefix) the source is limited to; empty = the whole wiki */
     private array $categories;
 
@@ -113,12 +115,37 @@ class McpKnowledgeMediaWiki implements McpKnowledgeSourceClient
         return $allowed;
     }
 
-    /** Public link of a page; always https, even when the wiki reports an http server. */
+    /**
+     * Public link of a page; always https, even when the wiki reports an http server. Uses the wiki's own
+     * article path (friendly URLs such as /wiki/Page); without it, the classic /index.php?title=Page.
+     */
     public function pageUrl(string $title): string
     {
         $host = (string) (parse_url($this->apiUrl(), PHP_URL_HOST) ?: '');
+        $page = rawurlencode(str_replace(' ', '_', $title));
+        $path = $this->articlePath();
+        if ($path !== null) {
+            // Like MediaWiki's own links: subpages and namespaces keep "/" and ":".
+            return 'https://' . $host . str_replace('$1', str_replace(['%2F', '%3A'], ['/', ':'], $page), $path);
+        }
 
-        return 'https://' . $host . '/index.php?title=' . rawurlencode(str_replace(' ', '_', $title));
+        return 'https://' . $host . '/index.php?title=' . $page;
+    }
+
+    /** Article path reported by the wiki (siteinfo), asked once; null when unknown or not a local path. */
+    private function articlePath(): ?string
+    {
+        if ($this->articlePath === null) {
+            try {
+                $path = (string) ($this->api('GET', ['action' => 'query', 'meta' => 'siteinfo', 'siprop' => 'general'])['query']['general']['articlepath'] ?? '');
+            } catch (\Throwable) {
+                $path = '';
+            }
+            $valid = str_starts_with($path, '/') && !str_starts_with($path, '//') && substr_count($path, '$1') === 1;
+            $this->articlePath = $valid ? $path : '';
+        }
+
+        return $this->articlePath !== '' ? $this->articlePath : null;
     }
 
     private function apiUrl(): string
