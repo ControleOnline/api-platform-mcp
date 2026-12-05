@@ -73,7 +73,7 @@ class McpChatToolbox
                 }
                 // Super admin: tickets on behalf of clients and GitHub tasks (app-community#1779 / #1780).
                 if ($this->adminTools !== null && $superAdmin) {
-                    array_push($tools, ...$this->adminTools->definitions(McpChatAdminTools::githubEnabled()));
+                    array_push($tools, ...$this->adminTools->definitions(McpChatAdminTools::githubEnabled(), $task->getProvider()));
                 }
             }
 
