@@ -284,4 +284,24 @@ final class McpChatLlmClientTest extends TestCase
         self::assertArrayNotHasKey('toolConfig', $client->requests[8]['body']);
         self::assertSame(['functionCallingConfig' => ['mode' => 'NONE']], $client->requests[9]['body']['toolConfig']);
     }
+
+    public function testLastRoundKeepsTheTextWhenTheModelStillCallsATool(): void
+    {
+        $call = ['candidates' => [['content' => ['parts' => [['functionCall' => ['name' => 'knowledge_search', 'args' => ['query' => 'crm']]]]]]]];
+        $last = ['candidates' => [['content' => ['parts' => [['text' => 'Veja o artigo: https://ajuda/x'], ['functionCall' => ['name' => 'knowledge_get', 'args' => ['id' => 'x']]]]]]]];
+        $client = new ScriptedLlmClient([...array_fill(0, 9, $call), $last]);
+
+        $answer = $client->run('gemini', ['base_url' => 'https://generativelanguage.googleapis.com/v1beta', 'model' => 'g', 'api_key' => 'k'], 's', [['role' => 'user', 'content' => 'crm?']], self::TOOLS, static fn () => '[]');
+
+        self::assertSame('Veja o artigo: https://ajuda/x', $answer);
+    }
+
+    public function testLoopExceededNamesTheToolsTheModelKeptCalling(): void
+    {
+        $call = ['candidates' => [['content' => ['parts' => [['functionCall' => ['name' => 'knowledge_search', 'args' => ['query' => 'crm']]]]]]]];
+        $client = new ScriptedLlmClient(array_fill(0, 10, $call));
+
+        $this->expectExceptionMessage('AI tool loop exceeded 10 rounds (tools: knowledge_search x10)');
+        $client->run('gemini', ['base_url' => 'https://generativelanguage.googleapis.com/v1beta', 'model' => 'g', 'api_key' => 'k'], 's', [['role' => 'user', 'content' => 'crm?']], self::TOOLS, static fn () => '[]');
+    }
 }

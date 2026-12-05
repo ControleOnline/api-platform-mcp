@@ -330,6 +330,8 @@ class McpChatService
             }
 
             $answer = null;
+            // Built here, not inside the arrow function below: fn() captures by value, and the log must see the tools used.
+            $executor = $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed);
             foreach ($candidates as $i => [$provider, $config]) {
                 try {
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
@@ -338,7 +340,7 @@ class McpChatService
                         $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName),
                         $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),
-                        $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed),
+                        $executor,
                     ));
                     break;
                 } catch (McpChatProviderUnavailableException $e) {
