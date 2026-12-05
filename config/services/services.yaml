@@ -84,3 +84,9 @@ services:
     ControleOnline\Controller\McpChatController:
         tags: ['controller.service_arguments']
 
+
+    # Weekly AI review of the conversations handed to a person (app-community#1818): a maintenance routine
+    # (tag controleonline.maintenance_routine via MaintenanceRoutineInterface), enabled in maintenance-routines.
+    ControleOnline\Service\McpHandoffReviewRoutine:
+        autowire: true
+        autoconfigure: true

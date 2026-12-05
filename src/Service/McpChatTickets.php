@@ -114,6 +114,10 @@ class McpChatTickets
         $task->setTaskStatus($this->statusService->discoveryStatus('open', 'open', $type));
         $task->setAnnounce([self::VIA_AI]);
         $task->setAiAgent(null);
+        // Weekly AI review (app-community#1818).
+        if (method_exists($task, 'markHumanHandoff')) {
+            $task->markHumanHandoff();
+        }
         if (method_exists($task, 'setAlterDate')) {
             $task->setAlterDate(new \DateTime('now'));
         }

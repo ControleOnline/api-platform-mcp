@@ -181,6 +181,10 @@ class McpChatToolbox
         if (method_exists($task, 'setAiAgent')) {
             $task->setAiAgent(null);
         }
+        // Weekly AI review (app-community#1818): the conversation went to a person at least once.
+        if (method_exists($task, 'markHumanHandoff')) {
+            $task->markHumanHandoff();
+        }
         // AI first: the request had no responsible person while the AI attended; now the rule picks one.
         if (!$task->getTaskFor() && $this->ticketRules) {
             $responsible = $this->ticketRules->pickResponsible($task);

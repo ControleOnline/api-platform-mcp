@@ -434,7 +434,7 @@ class McpChatAdminTools
     }
 
     /** @return array{status: int, body: array<string, mixed>} */
-    private static function githubRequest(string $method, string $path, array $payload): array
+    public static function githubRequest(string $method, string $path, array $payload): array
     {
         $options = [
             'timeout' => 20,
