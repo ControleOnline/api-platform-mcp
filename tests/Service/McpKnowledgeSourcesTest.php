@@ -78,6 +78,40 @@ final class McpKnowledgeSourcesTest extends TestCase
         (new McpKnowledgeWordPress($this->http(fn (): array => []), 'https://controleonline.com'))->get('users:1');
     }
 
+    public function testMediaWikiCategoryFilterDropsPagesOutsideTheChosenCategories(): void
+    {
+        $wiki = new McpKnowledgeMediaWiki($this->http(fn (array $o): array => isset($o['query']['clcategories'])
+            ? ['query' => ['pages' => [
+                '1' => ['title' => 'Embarcador/Ofertas', 'categories' => [['title' => 'Category:Embarcador']]],
+                '2' => ['title' => 'Motorista/App'],
+            ]]]
+            : ['query' => ['search' => [['title' => 'Embarcador/Ofertas'], ['title' => 'Motorista/App']]]]),
+            'https://wiki.frethical.com', '', '', ['Categoria:Embarcador']);
+
+        $titles = array_column($wiki->search('ofertas', 5), 'title');
+
+        self::assertSame(['Embarcador/Ofertas'], $titles);
+        self::assertSame('Category:Embarcador', $this->calls[1][2]['query']['clcategories']);
+    }
+
+    public function testWordPressSearchesOnlyTheChosenPostTypesAndListsContentTypes(): void
+    {
+        $site = new McpKnowledgeWordPress($this->http(fn (array $o, string $url): array => str_ends_with($url, '/types')
+            ? ['page' => ['rest_base' => 'pages', 'name' => 'Páginas'], 'wp_knowledge' => ['rest_base' => 'knowledge', 'name' => 'Diretrizes'],
+                'docs' => ['rest_base' => 'docs', 'name' => 'Docs'], 'attachment' => ['rest_base' => 'media', 'name' => 'Mídia'],
+                'wp_template' => ['rest_base' => 'templates', 'name' => 'Modelos']]
+            : []), 'https://controleonline.com', '', '', ['docs']);
+
+        $site->search('x', 5);
+        $options = array_column($site->options(), 'value');
+
+        self::assertSame(['https://controleonline.com/wp-json/wp/v2/docs'], array_column(array_slice($this->calls, 0, 1), 1));
+        self::assertCount(1, array_filter($this->calls, static fn (array $c): bool => str_contains($c[1], '/wp/v2/docs')));
+        self::assertSame(['pages', 'knowledge', 'docs'], $options);
+        $this->expectException(\InvalidArgumentException::class);
+        $site->get('pages:1');
+    }
+
     public function testToolsAreDeclared(): void
     {
         self::assertSame(McpKnowledgeBase::NAMES, array_column(McpKnowledgeBase::definitions(), 'name'));

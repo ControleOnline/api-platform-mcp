@@ -124,7 +124,7 @@ class McpKnowledgeBase
     {
         return ['types' => self::TYPES, 'sources' => array_map(static fn (array $s): array => [
             'id' => $s['id'], 'type' => $s['type'], 'label' => $s['label'], 'url' => $s['url'], 'user' => $s['user'],
-            'enabled' => $s['enabled'], 'has_secret' => $s['secret'] !== '',
+            'enabled' => $s['enabled'], 'filters' => $s['filters'], 'has_secret' => $s['secret'] !== '',
             'secret_masked' => $s['secret'] !== '' ? self::mask($s['secret']) : null,
         ], $this->load($company))];
     }
@@ -164,11 +164,39 @@ class McpKnowledgeBase
                 'user' => trim((string) ($incoming['user'] ?? '')),
                 'secret' => $secret,
                 'enabled' => (bool) ($incoming['enabled'] ?? true),
+                'filters' => self::filters($incoming['filters'] ?? []),
             ];
         }
         $this->store($company, $saved);
 
         return $this->forUi($company)['sources'];
+    }
+
+    /**
+     * Post types (WordPress) or categories (MediaWiki) of a source being configured, for the settings screen.
+     * A source already saved (same id) reuses its stored secret when none is typed.
+     *
+     * @param array<string, mixed> $input type, url, user, secret, id
+     * @return list<array{value: string, label: string}>
+     */
+    public function options(People $company, array $input): array
+    {
+        $type = strtolower(trim((string) ($input['type'] ?? '')));
+        $url = rtrim(trim((string) ($input['url'] ?? '')), '/');
+        if (!isset(self::TYPES[$type]) || !preg_match('#^https://[^\s/]+#i', $url)) {
+            throw new \InvalidArgumentException('Give the type and an https:// address of the source');
+        }
+        $secret = trim((string) ($input['secret'] ?? ''));
+        if ($secret === '' || str_contains($secret, '*')) {
+            foreach ($this->load($company) as $saved) {
+                if ($saved['id'] === (string) ($input['id'] ?? '')) {
+                    $secret = $saved['secret'];
+                }
+            }
+        }
+
+        return $this->client(['type' => $type, 'url' => $url, 'user' => trim((string) ($input['user'] ?? '')),
+            'secret' => $secret, 'filters' => []])->options();
     }
 
     /** Text of HTML or a search snippet, for the model. */
@@ -184,17 +212,17 @@ class McpKnowledgeBase
     private function client(array $source): McpKnowledgeSourceClient
     {
         return $source['type'] === 'wordpress'
-            ? new McpKnowledgeWordPress($this->http, $source['url'], $source['user'], $source['secret'])
-            : new McpKnowledgeMediaWiki($this->http, $source['url'], $source['user'], $source['secret']);
+            ? new McpKnowledgeWordPress($this->http, $source['url'], $source['user'], $source['secret'], $source['filters'])
+            : new McpKnowledgeMediaWiki($this->http, $source['url'], $source['user'], $source['secret'], $source['filters']);
     }
 
-    /** @return list<array{id: string, type: string, label: string, url: string, user: string, secret: string, enabled: bool}> */
+    /** @return list<array{id: string, type: string, label: string, url: string, user: string, secret: string, enabled: bool, filters: list<string>}> */
     private function enabledSources(People $company): array
     {
         return array_values(array_filter($this->load($company), static fn (array $s): bool => $s['enabled']));
     }
 
-    /** @return list<array{id: string, type: string, label: string, url: string, user: string, secret: string, enabled: bool}> */
+    /** @return list<array{id: string, type: string, label: string, url: string, user: string, secret: string, enabled: bool, filters: list<string>}> */
     private function load(People $company): array
     {
         $decoded = json_decode((string) $this->row($company)?->getConfigValue(), true);
@@ -203,7 +231,7 @@ class McpKnowledgeBase
             if (is_array($s) && isset(self::TYPES[$s['type'] ?? '']) && ($s['url'] ?? '') !== '' && ($s['id'] ?? '') !== '') {
                 $out[] = ['id' => (string) $s['id'], 'type' => (string) $s['type'], 'label' => (string) ($s['label'] ?? $s['type']),
                     'url' => (string) $s['url'], 'user' => (string) ($s['user'] ?? ''), 'secret' => (string) ($s['secret'] ?? ''),
-                    'enabled' => (bool) ($s['enabled'] ?? true)];
+                    'enabled' => (bool) ($s['enabled'] ?? true), 'filters' => self::filters($s['filters'] ?? [])];
             }
         }
 
@@ -241,6 +269,20 @@ class McpKnowledgeBase
         }
         $row->setConfigValue((string) json_encode($sources, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         $em->flush();
+    }
+
+    /** @return list<string> */
+    private static function filters(mixed $values): array
+    {
+        $out = [];
+        foreach (is_array($values) ? $values : [] as $value) {
+            $value = trim((string) $value);
+            if ($value !== '' && mb_strlen($value) <= 200 && !in_array($value, $out, true)) {
+                $out[] = $value;
+            }
+        }
+
+        return array_slice($out, 0, 100);
     }
 
     /** @param array<string, mixed> $args */
