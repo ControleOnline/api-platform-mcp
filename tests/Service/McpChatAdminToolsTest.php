@@ -65,6 +65,53 @@ final class McpChatAdminToolsTest extends TestCase
         self::assertStringContainsString('Aberta por Luiz pelo atendimento (IA), conversa #64.', $request[2]['body']);
     }
 
+    public function testSameIssueIsNotCreatedTwice(): void
+    {
+        $posts = 0;
+        $tools = $this->tools(function (string $method, string $path) use (&$posts) {
+            if ($method === 'GET') {
+                self::assertStringStartsWith('/repos/ControleOnline/app-community/issues?', $path);
+
+                return ['status' => 200, 'body' => [
+                    ['number' => 1815, 'title' => 'Outra', 'html_url' => 'x', 'created_at' => gmdate('Y-m-d\TH:i:s\Z')],
+                    ['number' => 1816, 'title' => 'Análise de conversas', 'html_url' => 'https://github.com/ControleOnline/app-community/issues/1816', 'created_at' => gmdate('Y-m-d\TH:i:s\Z')],
+                ]];
+            }
+            $posts++;
+
+            return ['status' => 201, 'body' => ['number' => 1817]];
+        });
+
+        $result = $tools->execute(McpChatAdminTools::CREATE_ISSUE, ['title' => 'análise de conversas ', 'body' => 'B', 'confirm' => true], $this->task(), $this->people(1, 'Controle'), $this->people(7, 'Luiz'));
+
+        self::assertSame('ALREADY EXISTS (not created again): issue #1816: https://github.com/ControleOnline/app-community/issues/1816', $result);
+        self::assertSame(0, $posts);
+    }
+
+    public function testEscapedLineBreaksBecomeRealOnes(): void
+    {
+        $body = null;
+        $tools = $this->tools(function (string $method, string $path, array $payload) use (&$body) {
+            if ($method === 'POST') {
+                $body = $payload['body'];
+            }
+
+            return $method === 'GET' ? ['status' => 200, 'body' => []] : ['status' => 201, 'body' => ['number' => 1818, 'html_url' => 'u']];
+        });
+
+        $tools->execute(McpChatAdminTools::CREATE_ISSUE, ['title' => 'Worker', 'body' => '- Campo na task.\n- Worker semanal.', 'confirm' => true], $this->task(), $this->people(1, 'Controle'), $this->people(7, 'Luiz'));
+
+        self::assertStringStartsWith("- Campo na task.\n- Worker semanal.\n\n---", $body);
+    }
+
+    public function testAnExplicitOrderCountsAsConfirmation(): void
+    {
+        $definitions = array_column($this->tools(null)->definitions(true), null, 'name');
+
+        self::assertStringContainsString('that request IS the confirmation', $definitions[McpChatAdminTools::CREATE_ISSUE]['description']);
+        self::assertStringContainsString('that request IS the confirmation', $definitions[McpChatAdminTools::CREATE_TICKET]['description']);
+    }
+
     public function testPhonesAreNormalizedToWhatsAppNumbers(): void
     {
         self::assertSame('5511912345678', McpChatAdminTools::normalizePhone('(11) 91234-5678'));
