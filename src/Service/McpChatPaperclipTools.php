@@ -47,7 +47,7 @@ class McpChatPaperclipTools
     /** @return list<array{name: string, description: string, schema: array<string, mixed>}> */
     public function definitions(): array
     {
-        $confirm = ['type' => 'boolean', 'description' => 'true only after the super admin confirmed.'];
+        $confirm = ['type' => 'boolean', 'description' => McpChatAdminTools::CONFIRM_PARAM];
         $issue = ['type' => 'string', 'description' => 'Paperclip identifier (e.g. CON-785) or id.'];
 
         return [
@@ -79,8 +79,8 @@ class McpChatPaperclipTools
             ],
             [
                 'name' => self::COMMENT,
-                'description' => 'Super admin only: write a comment on a Paperclip issue (e.g. an instruction to the agent). Show him '
-                    . 'the text first; call with confirm=true only after he confirms.',
+                'description' => 'Super admin only: write a comment on a Paperclip issue (e.g. an instruction to the agent). '
+                    . McpChatAdminTools::CONFIRM_RULE,
                 'schema' => ['type' => 'object', 'properties' => [
                     'issue' => $issue,
                     'body' => ['type' => 'string'],
@@ -90,7 +90,7 @@ class McpChatPaperclipTools
             [
                 'name' => self::UPDATE,
                 'description' => 'Super admin only: change the status of a Paperclip issue (e.g. todo to put it back in the queue, '
-                    . 'cancelled), with an optional comment. Confirm with him first; call with confirm=true only after he confirms.',
+                    . 'cancelled), with an optional comment. ' . McpChatAdminTools::CONFIRM_RULE,
                 'schema' => ['type' => 'object', 'properties' => [
                     'issue' => $issue,
                     'status' => ['type' => 'string', 'enum' => self::STATUSES],
@@ -100,8 +100,8 @@ class McpChatPaperclipTools
             ],
             [
                 'name' => self::CREATE,
-                'description' => 'Super admin only: open an issue in Paperclip for the AI agents to work on. Show him the title and '
-                    . 'description first; call with confirm=true only after he confirms. Answer with its identifier.',
+                'description' => 'Super admin only: open an issue in Paperclip for the AI agents to work on. Answer with its identifier. '
+                    . McpChatAdminTools::CONFIRM_RULE,
                 'schema' => ['type' => 'object', 'properties' => [
                     'title' => ['type' => 'string'],
                     'description' => ['type' => 'string', 'description' => 'What to do; include the GitHub reference (e.g. app-community#1785) when there is one.'],
