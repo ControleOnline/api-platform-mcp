@@ -112,6 +112,33 @@ final class McpKnowledgeSourcesTest extends TestCase
         $site->get('pages:1');
     }
 
+    public function testAnswerAlwaysEndsWithTheLinkOfTheArticleUsed(): void
+    {
+        $kb = new class (null, static fn (): array => ['status' => 200, 'body' => null]) extends McpKnowledgeBase {
+            /** @param list<string> $read @param list<string> $found */
+            public function remember(array $read, array $found): void
+            {
+                $this->readLinks = $read;
+                $this->searchLinks = $found;
+            }
+        };
+
+        $kb->remember(['https://ajuda/a'], ['https://ajuda/b']);
+        self::assertSame("Passo a passo.
+
+Artigo: https://ajuda/a", $kb->withLinks('Passo a passo.'));
+
+        $kb->remember(['https://ajuda/a'], []);
+        self::assertSame('Veja https://ajuda/a', $kb->withLinks('Veja https://ajuda/a'), 'already there');
+
+        $kb->remember([], ['https://ajuda/b', 'https://ajuda/c']);
+        self::assertSame("Ok.
+
+Artigo: https://ajuda/b", $kb->withLinks('Ok.'), 'only searched: best hit');
+
+        self::assertSame('Sem base.', $kb->withLinks('Sem base.'), 'links are reset after each answer');
+    }
+
     public function testToolsAreDeclared(): void
     {
         self::assertSame(McpKnowledgeBase::NAMES, array_column(McpKnowledgeBase::definitions(), 'name'));
