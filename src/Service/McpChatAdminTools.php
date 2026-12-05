@@ -53,13 +53,16 @@ class McpChatAdminTools
         private readonly ?TicketRulesService $ticketRules = null,
         ?callable $http = null,
         private readonly ?McpChatPaperclipTools $paperclip = null,
+        private readonly ?McpTicketManager $ticketManager = null,
     ) {
         $this->http = $http ?? self::githubRequest(...);
     }
 
     /** @return list<array{name: string, description: string, schema: array<string, mixed>}> */
-    public function definitions(bool $githubEnabled): array
+    public function definitions(bool $githubEnabled, ?People $company = null): array
     {
+        // Ticket manager chosen by the company (app-community#1819); null = platform GitHub.
+        $manager = $this->ticketManager?->configured($company)['manager'] ?? null;
         $tools = [
             [
                 'name' => self::FIND_CLIENT,
@@ -87,6 +90,18 @@ class McpChatAdminTools
                 ], 'required' => ['client_id', 'type', 'title', 'summary', 'confirm'], 'additionalProperties' => false],
             ],
         ];
+        if ($manager !== null && $manager !== 'github') {
+            $tools[] = [
+                'name' => self::CREATE_ISSUE,
+                'description' => 'Super admin only: open a task in ' . McpTicketManager::label($manager) . ', the ticket manager '
+                    . 'configured for the AI, to fix or improve the system. ' . self::CONFIRM_RULE . ' Answer with the task link.',
+                'schema' => ['type' => 'object', 'properties' => [
+                    'title' => ['type' => 'string'],
+                    'body' => ['type' => 'string', 'description' => 'What happens, steps to reproduce, expected behavior. Use real line breaks.'],
+                    'confirm' => ['type' => 'boolean', 'description' => self::CONFIRM_PARAM],
+                ], 'required' => ['title', 'body', 'confirm'], 'additionalProperties' => false],
+            ];
+        }
         if ($githubEnabled) {
             $tools[] = [
                 'name' => self::LIST_ISSUES,
@@ -101,10 +116,12 @@ class McpChatAdminTools
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20],
                 ], 'additionalProperties' => false],
             ];
+        }
+        if ($manager === 'github' || ($manager === null && $githubEnabled)) {
             $tools[] = [
                 'name' => self::CREATE_ISSUE,
-                'description' => 'Super admin only: open a task (issue) in a ControleOnline GitHub repository to fix the system. '
-                    . 'Default repository app-community. ' . self::CONFIRM_RULE . ' Answer with the issue link.',
+                'description' => 'Super admin only: open a task (issue) in a ' . ($manager === 'github' ? 'GitHub repository of the ticket manager configured for the AI' : 'ControleOnline GitHub repository') . ' to fix the system. '
+                    . ($manager === 'github' ? 'Default: the configured repository. ' : 'Default repository app-community. ') . self::CONFIRM_RULE . ' Answer with the issue link.',
                 'schema' => ['type' => 'object', 'properties' => [
                     'repository' => ['type' => 'string', 'description' => 'Any ControleOnline repository: app-community (default), api-community, api-platform-*, ui-*, or a client system such as lave-go, lave-go-api, app-lave-go.'],
                     'title' => ['type' => 'string'],
@@ -133,7 +150,7 @@ class McpChatAdminTools
         return match ($name) {
             self::FIND_CLIENT => $this->findClient((string) ($args['query'] ?? '')),
             self::CREATE_TICKET => $this->createTicket($args, $task, $company, $admin),
-            self::CREATE_ISSUE => $this->createIssue($args, $task, $admin),
+            self::CREATE_ISSUE => $this->createIssue($args, $task, $admin, $company),
             self::LIST_ISSUES => self::githubEnabled() ? $this->listIssues($args) : throw new \InvalidArgumentException('GitHub is not configured on this server.'),
             McpChatPaperclipTools::ISSUES, McpChatPaperclipTools::ISSUE, McpChatPaperclipTools::RUNS, McpChatPaperclipTools::COMMENT,
             McpChatPaperclipTools::UPDATE, McpChatPaperclipTools::CREATE => $this->paperclip !== null && McpChatPaperclipTools::enabled()
@@ -336,8 +353,12 @@ class McpChatAdminTools
     }
 
     /** @param array<string, mixed> $args */
-    private function createIssue(array $args, Task $conversation, People $admin): string
+    private function createIssue(array $args, Task $conversation, People $admin, ?People $company = null): string
     {
+        $target = $this->ticketManager?->configured($company);
+        if ($target !== null) {
+            return $this->createInManager($target, $args, $conversation, $admin);
+        }
         $repo = trim((string) ($args['repository'] ?? '')) ?: self::DEFAULT_REPO;
         if (!self::allowedRepository($repo)) {
             throw new \InvalidArgumentException('Repository name invalid: use the name of a ControleOnline repository, e.g. app-community or lave-go.');
@@ -367,6 +388,35 @@ class McpChatAdminTools
         }
 
         return 'OK: issue #' . $response['body']['number'] . ' created: ' . ($response['body']['html_url'] ?? '');
+    }
+
+    /**
+     * Task in the ticket manager configured by the company: GitHub, Jira, Trello or Notion (app-community#1819).
+     *
+     * @param array{manager: string, settings: array<string, string>} $target
+     */
+    private function createInManager(array $target, array $args, Task $conversation, People $admin): string
+    {
+        $label = McpTicketManager::label($target['manager']);
+        $title = trim((string) ($args['title'] ?? ''));
+        $body = self::realLineBreaks(trim((string) ($args['body'] ?? '')));
+        if ($title === '' || $body === '') {
+            throw new \InvalidArgumentException('title and body are required.');
+        }
+        if (($args['confirm'] ?? false) !== true) {
+            return "NOT CREATED. If the super admin asked for it himself, call again now with confirm=true; otherwise confirm with him first: {$label}, \"{$title}\".";
+        }
+        $body .= sprintf("\n\n---\nAberta por %s pelo atendimento (IA), conversa #%d.", $admin->getName(), $conversation->getId());
+        $repository = $target['manager'] === 'github' ? (trim((string) ($args['repository'] ?? '')) ?: null) : null;
+        $created = $this->ticketManager->create($target, $title, $body, $repository);
+
+        return "OK: task {$created['id']} created in {$label}: {$created['url']}";
+    }
+
+    /** The model sometimes sends the line breaks escaped ("\\n"), which the managers show literally (#1818, #1819). */
+    public static function realLineBreaks(string $body): string
+    {
+        return str_contains($body, "\n") ? $body : str_replace(['\\r\\n', '\\n'], "\n", $body);
     }
 
     /**

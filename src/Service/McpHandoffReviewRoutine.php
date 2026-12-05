@@ -36,12 +36,16 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
     /** @var callable(string, string, array<string, mixed>): array{status: int, body: array<string, mixed>} */
     private $github;
 
+    /** @var array{manager: string, settings: array<string, string>}|null ticket manager of the current run */
+    private ?array $target = null;
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly McpChatProviderConfig $providers,
         private readonly McpChatLlmClient $llm,
         private readonly PeopleRoleService $peopleRole,
         ?callable $github = null,
+        private readonly ?McpTicketManager $ticketManager = null,
     ) {
         $this->github = $github ?? McpChatAdminTools::githubRequest(...);
     }
@@ -75,10 +79,12 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
         if ($tasks === []) {
             return ['tasks' => 0, 'issues' => []];
         }
-        if (!McpChatAdminTools::githubEnabled()) {
-            return ['tasks' => count($tasks), 'message' => 'GITHUB_ISSUES_TOKEN não configurado: nada foi aberto.'];
-        }
         $company = $this->peopleRole->getMainCompany();
+        // Ticket manager of the main company (app-community#1819); without one, the platform GitHub.
+        $this->target = $this->ticketManager?->configured($company);
+        if ($this->target === null && !McpChatAdminTools::githubEnabled()) {
+            return ['tasks' => count($tasks), 'message' => 'Nenhum gerenciador de chamados configurado: nada foi aberto.'];
+        }
         $candidates = $this->providers->candidates($company, null);
         if ($candidates === []) {
             return ['tasks' => count($tasks), 'message' => 'Nenhuma IA configurada na empresa principal.'];
@@ -171,6 +177,9 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
 
     private function openIssue(string $title, string $body): string
     {
+        if ($this->target !== null) {
+            return $this->ticketManager->create($this->target, $title, $body)['url'];
+        }
         $response = ($this->github)('POST', '/repos/ControleOnline/' . McpChatAdminTools::DEFAULT_REPO . '/issues', ['title' => $title, 'body' => $body]);
         if ($response['status'] !== 201) {
             throw new \RuntimeException('GitHub did not create the weekly review issue (HTTP ' . $response['status'] . ').');
