@@ -54,6 +54,7 @@ class McpChatAdminTools
         ?callable $http = null,
         private readonly ?McpChatPaperclipTools $paperclip = null,
         private readonly ?McpTicketManager $ticketManager = null,
+        private readonly ?McpChatQueue $queue = null,
     ) {
         $this->http = $http ?? self::githubRequest(...);
     }
@@ -234,6 +235,12 @@ class McpChatAdminTools
             return 'NOT CREATED. Confirm with the super admin first: client ' . $client->getName() . " (#{$client->getId()}){$whom}, "
                 . ($type === 'support' ? 'suporte' : 'comercial') . ", \"{$title}\". Then call again with confirm=true.";
         }
+        // The same request asked again (or a retry after a failure) returns the one already open (app-community#1830).
+        $duplicate = $this->findRecentDuplicate($company, array_values(array_filter([$contact, $client])), $type, mb_substr($title, 0, 50));
+        if ($duplicate instanceof Task) {
+            return 'OK: request #' . $duplicate->getId() . ' was already open for this client with this title (not opened again). '
+                . 'Link (send it to the super admin): ' . self::ticketUrl((int) $duplicate->getId());
+        }
         if ($contact && $newPhone !== null && !in_array($newPhone, self::phones($contact), true)) {
             $this->addPhone($contact, $newPhone);
         }
@@ -282,12 +289,59 @@ class McpChatAdminTools
         $note->setNotified(0);
         $this->em->persist($note);
         $this->em->flush();
+        $attending = $this->startAttendance($task, $company, $phones !== []);
 
         return 'OK: request #' . $task->getId() . ' (' . ($type === 'support' ? 'suporte' : 'comercial') . ') opened for '
             . ($contact ? $contact->getName() . ' (' . $client->getName() . ')' : $client->getName()) . ($task->getTaskFor() ? ', responsible ' . $task->getTaskFor()->getName() : '')
             . ($contact && $phones !== [] ? '. The answers go to the WhatsApp of ' . $contact->getName()
                 . ' (Meta only delivers free messages up to 24h after his last message to us)' : '')
+            . $attending
             . '. Link (send it to the super admin): ' . self::ticketUrl((int) $task->getId());
+    }
+
+    /**
+     * Someone must act on a request opened on behalf of a client (app-community#1830): nobody writes on it, so an AI
+     * that only answers incoming messages would leave it untouched. With the contact's WhatsApp the AI makes the first
+     * contact now (as "Acionar IA" does); without a way to reach him, the request goes to the team.
+     */
+    private function startAttendance(Task $task, People $company, bool $reachable): string
+    {
+        if (!$task->getAiAgent()) {
+            return '';
+        }
+        if ($reachable && $this->queue !== null) {
+            $this->queue->add([
+                'action' => 'mcp_chat',
+                'channel' => McpChatToolbox::CHANNEL_CUSTOMER,
+                'trigger' => 'assign',
+                'task_id' => $task->getId(),
+                'interaction_id' => 0,
+                'provider' => $task->getAiAgent() !== 'auto' ? $task->getAiAgent() : null,
+                'company_id' => $company->getId(),
+            ], $company, null);
+
+            return '. The AI makes the first contact with him now';
+        }
+        $task->setAiAgent(null);
+        $this->em->flush();
+
+        return '. No WhatsApp to reach him: the team attends it' . ($task->getTaskFor() ? '' : ' (no responsible by the rules yet: tell the super admin)');
+    }
+
+    /** @param list<People> $clients */
+    protected function findRecentDuplicate(People $company, array $clients, string $type, string $name): ?Task
+    {
+        $found = $this->em->getRepository(Task::class)->createQueryBuilder('t')
+            ->innerJoin('t.taskStatus', 's')
+            ->where('t.provider = :company AND t.client IN (:clients) AND t.type = :type AND t.name = :name')
+            ->andWhere('s.realStatus IN (:open) AND t.createdAt >= :since')
+            ->setParameter('company', $company)->setParameter('clients', $clients)->setParameter('type', $type)
+            ->setParameter('name', $name)->setParameter('open', ['open', 'pending'])
+            ->setParameter('since', new \DateTime('-24 hours'))
+            ->orderBy('t.id', 'DESC')->setMaxResults(1)
+            ->getQuery()->getOneOrNullResult();
+
+        return $found instanceof Task ? $found : null;
     }
 
     public static function ticketUrl(int $id): string

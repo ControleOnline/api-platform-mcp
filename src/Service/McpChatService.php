@@ -304,26 +304,28 @@ class McpChatService
         }
 
         $toolsUsed = [];
-        // The AI speaks as the AI person of this kind of request, named in the MANAGER (e.g. "Tião").
-        $aiName = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->aiAuthor($task, $company)->getName() : '';
-        // /ai: the employee who asked. Customer: the contact's own login (only on a verified channel and
-        // with company access), so the read-only /mcp tools see exactly what the contact sees logged in.
-        $runAs = $channel === McpChatToolbox::CHANNEL_WEB ? $asUser : $this->contact?->dataUser($task);
-        $contactPrompt = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '';
-        // The AI people of the company speak as the assistant in the history, not as employees.
-        $history = $this->recentInteractions($task);
-        $assistantIds = [];
-        $provider = $task->getProvider();
-        foreach ($history as $row) {
-            $by = $row->getRegisteredBy();
-            if ($by instanceof People && $provider instanceof People && $this->attendance?->isAiPeople($provider, $by)) {
-                $assistantIds[] = (int) $by->getId();
-            }
-        }
         $this->setStatus($userInteraction, 'processing');
         $this->notify($company, $task, $device, ['status' => 'processing', 'user_interaction_id' => $interactionId]);
 
         try {
+            // Preparing the run (the AI person, the contact, the history) may fail too: inside the try, so the team
+            // gets the internal note and the customer's message is marked as an error, never left pending (#1829).
+            // The AI speaks as the AI person of this kind of request, named in the MANAGER (e.g. "Tião").
+            $aiName = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->aiAuthor($task, $company)->getName() : '';
+            // /ai: the employee who asked. Customer: the contact's own login (only on a verified channel and
+            // with company access), so the read-only /mcp tools see exactly what the contact sees logged in.
+            $runAs = $channel === McpChatToolbox::CHANNEL_WEB ? $asUser : $this->contact?->dataUser($task);
+            $contactPrompt = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '';
+            // The AI people of the company speak as the assistant in the history, not as employees.
+            $history = $this->recentInteractions($task);
+            $assistantIds = [];
+            $provider = $task->getProvider();
+            foreach ($history as $row) {
+                $by = $row->getRegisteredBy();
+                if ($by instanceof People && $provider instanceof People && $this->attendance?->isAiPeople($provider, $by)) {
+                    $assistantIds[] = (int) $by->getId();
+                }
+            }
             $candidates = $this->providers->candidates($company, isset($data['provider']) ? (string) $data['provider'] : null);
             if ($candidates === []) {
                 throw new \RuntimeException('AI provider not configured for this company');
@@ -403,6 +405,10 @@ class McpChatService
                 $this->em->flush();
             } catch (\Throwable) {
                 $note = null;
+                // The ORM may be closed by the failure itself (a failed flush): record it with plain SQL.
+                $this->recordFailure($task, $company, $userInteraction, $channel === McpChatToolbox::CHANNEL_WEB
+                    ? 'Não consegui responder agora. Tente novamente em instantes.'
+                    : '[Interno] Falha na resposta automática: ' . mb_substr($e->getMessage(), 0, 300));
             }
             $this->notify($company, $task, $device, [
                 'status' => 'error',
@@ -411,6 +417,30 @@ class McpChatService
                 'body' => mb_substr($e->getMessage(), 0, 300),
             ]);
             // Not rethrown: a retry would call the LLM again and duplicate replies.
+        }
+    }
+
+    /** Last resort when the ORM cannot write: the note for the team and the customer's message marked as an error. */
+    private function recordFailure(Task $task, People $company, ?TaskInteration $userInteraction, string $body): void
+    {
+        try {
+            $connection = $this->em->getConnection();
+            $connection->insert('task_interations', [
+                'task_id' => (int) $task->getId(),
+                'registered_by_id' => (int) $company->getId(),
+                'type' => 'comment',
+                'visibility' => 'private',
+                'status' => 'error',
+                'body' => $body,
+                'created_at' => date('Y-m-d H:i:s'),
+                'is_read' => 0,
+                'notified' => 0,
+            ]);
+            if ($userInteraction?->getId()) {
+                $connection->update('task_interations', ['status' => 'error'], ['id' => (int) $userInteraction->getId()]);
+            }
+        } catch (\Throwable) {
+            // Nothing else to do: the error is in the log.
         }
     }
 
