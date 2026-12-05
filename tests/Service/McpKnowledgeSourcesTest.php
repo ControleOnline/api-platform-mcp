@@ -27,7 +27,29 @@ final class McpKnowledgeSourcesTest extends TestCase
         self::assertSame('Editar o contato', $hits[0]['snippet']);
         self::assertSame('https://ajuda.controleonline.com/api.php', $this->calls[0][1]);
         self::assertSame('text', $this->calls[0][2]['query']['srwhat']);
-        self::assertCount(1, $this->calls, 'no login without an account');
+        self::assertSame([], array_filter($this->calls, static fn (array $c): bool => ($c[2]['form_params']['action'] ?? '') === 'login'), 'no login without an account');
+    }
+
+    public function testMediaWikiLinksFollowTheWikisFriendlyUrls(): void
+    {
+        $wiki = new McpKnowledgeMediaWiki($this->http(fn (array $o): array => ($o['query']['meta'] ?? '') === 'siteinfo'
+            ? ['query' => ['general' => ['articlepath' => '/wiki/$1']]]
+            : ['query' => ['search' => [['title' => 'Project/CRM - Editar contato'], ['title' => 'Ajuda:Pedidos']]]]), 'https://ajuda.controleonline.com');
+
+        $hits = $wiki->search('contato', 5);
+
+        self::assertSame('https://ajuda.controleonline.com/wiki/Project/CRM_-_Editar_contato', $hits[0]['url']);
+        self::assertSame('https://ajuda.controleonline.com/wiki/Ajuda:Pedidos', $hits[1]['url']);
+        self::assertCount(1, array_filter($this->calls, static fn (array $c): bool => ($c[2]['query']['meta'] ?? '') === 'siteinfo'), 'asked once');
+    }
+
+    public function testMediaWikiIgnoresAnArticlePathPointingElsewhere(): void
+    {
+        $wiki = new McpKnowledgeMediaWiki($this->http(fn (array $o): array => ($o['query']['meta'] ?? '') === 'siteinfo'
+            ? ['query' => ['general' => ['articlepath' => '//evil.example/$1']]]
+            : ['query' => ['search' => [['title' => 'Pedidos']]]]), 'https://ajuda.controleonline.com');
+
+        self::assertSame('https://ajuda.controleonline.com/index.php?title=Pedidos', $wiki->search('x', 1)[0]['url']);
     }
 
     public function testMediaWikiFallsBackToTitleSearch(): void
@@ -36,7 +58,8 @@ final class McpKnowledgeSourcesTest extends TestCase
             $o['query']['srwhat'] === 'title' ? [['title' => 'Pedidos']] : []]]), 'https://ajuda.controleonline.com/api.php');
 
         self::assertSame('Pedidos', $wiki->search('Pedidos', 5)[0]['title']);
-        self::assertCount(2, $this->calls);
+        // Text search, title search, then the wiki's link format (siteinfo).
+        self::assertCount(3, $this->calls);
     }
 
     public function testMediaWikiLogsInWhenTheCompanyGaveAnAccount(): void
