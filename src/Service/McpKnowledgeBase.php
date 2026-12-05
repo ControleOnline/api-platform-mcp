@@ -30,10 +30,15 @@ class McpKnowledgeBase
     /** @var callable(string, string, array<string, mixed>): array{status: int, body: mixed} */
     private $http;
 
+    /** @var list<string> links of the articles read in the current answer (knowledge_get) */
+    protected array $readLinks = [];
+    /** @var list<string> links found by the last knowledge_search of the current answer */
+    protected array $searchLinks = [];
+
     /** @param (callable(string, string, array<string, mixed>): array{status: int, body: mixed})|null $http */
     public function __construct(private readonly ?EntityManagerInterface $em = null, ?callable $http = null)
     {
-        $jar = new CookieJar();
+        $jar = $http === null ? new CookieJar() : null;
         $this->http = $http ?? static function (string $method, string $url, array $options) use ($jar): array {
             try {
                 $response = (new Client())->request($method, $url, $options + ['timeout' => 20, 'http_errors' => false,
@@ -102,6 +107,8 @@ class McpKnowledgeBase
             }
         }
 
+        $this->searchLinks = array_values(array_filter(array_map(static fn (array $r): string => (string) ($r['url'] ?? ''), $results)));
+
         return ['query' => $query, 'results' => $results] + ($errors !== [] ? ['errors' => $errors] : []);
     }
 
@@ -112,11 +119,52 @@ class McpKnowledgeBase
             if ($source['id'] === $sourceId) {
                 $article = $this->client($source)->get($id);
 
-                return $article === null ? ['found' => false]
-                    : ['found' => true, 'source' => $source['id'], 'source_label' => $source['label']] + $article;
+                if ($article === null) {
+                    return ['found' => false];
+                }
+                if (($article['url'] ?? '') !== '') {
+                    $this->readLinks[] = (string) $article['url'];
+                }
+                // Models tend to drop the link when they paraphrase the article; the result itself asks for it.
+                $link = ($article['url'] ?? '') !== ''
+                    ? ['answer_rule' => 'Se usar este artigo na resposta, termine a mensagem com o link: ' . $article['url']] : [];
+
+                return ['found' => true, 'source' => $source['id'], 'source_label' => $source['label']] + $link + $article;
             }
         }
         throw new \InvalidArgumentException("Unknown knowledge source: {$sourceId}");
+    }
+
+    /** Forgets the links of the previous answer; call before each AI run. */
+    public function resetLinks(): void
+    {
+        $this->readLinks = [];
+        $this->searchLinks = [];
+    }
+
+    /**
+     * Every answer built on the knowledge base carries the article link (Luiz, 04/12/2026): when the model left it
+     * out, the articles it read are appended (or, if it only searched, the best search hit).
+     */
+    public function withLinks(string $answer): string
+    {
+        $links = array_values(array_unique($this->readLinks !== [] ? $this->readLinks : array_slice($this->searchLinks, 0, 1)));
+        $this->resetLinks();
+        if ($links === []) {
+            return $answer;
+        }
+        foreach ($links as $link) {
+            if (str_contains($answer, $link)) {
+                return $answer;
+            }
+        }
+        $links = array_slice($links, 0, 2);
+
+        return rtrim($answer) . "
+
+" . (count($links) === 1 ? 'Artigo: ' . $links[0] : "Artigos:
+" . implode("
+", $links));
     }
 
     /** @return array{types: array<string, string>, sources: list<array<string, mixed>>} */
