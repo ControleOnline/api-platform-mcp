@@ -57,6 +57,29 @@ final class McpChatPromptsTest extends TestCase
         self::assertSame('[Interno] Continue o atendimento.', $history[5]['content']);
     }
 
+    /** The company's own number writing in: the client is the company and its question still reaches the AI (#1827). */
+    public function testTheCompanyAsClientSpeaksAsTheUser(): void
+    {
+        $company = $this->people(1, 'CONTROLE ONLINE');
+        $ai = $this->people(9, 'Assistente');
+        $task = $this->createStub(Task::class);
+        $task->method('getClient')->willReturn($company);
+
+        $history = (new McpChatPrompts())->history([
+            $this->row($company, 'Como editar o contato de um cliente no CRM?', 'public'),
+        ], $company, $task, McpChatToolbox::CHANNEL_CUSTOMER, [9]);
+
+        self::assertSame([['role' => 'user', 'content' => 'Como editar o contato de um cliente no CRM?']], $history);
+
+        $history = (new McpChatPrompts())->history([
+            $this->row($company, 'Oi', 'public'),
+            $this->row($ai, 'Olá! Como posso ajudar?', 'public'),
+            $this->row($company, 'Quero um relatório', 'public'),
+        ], $company, $task, McpChatToolbox::CHANNEL_CUSTOMER, [9]);
+
+        self::assertSame(['user', 'assistant', 'user'], array_column($history, 'role'));
+    }
+
     public function testAiPeopleSpeakAsTheAssistant(): void
     {
         $company = $this->people(1);

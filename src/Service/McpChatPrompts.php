@@ -94,7 +94,12 @@ class McpChatPrompts
             $authorId = (int) $row->getRegisteredBy()?->getId();
             $private = $row->getVisibility() !== 'public';
 
-            if (in_array($authorId, $assistantIds, true)) {
+            // The client always speaks as the user, even when the client is the company itself (its own number
+            // writing in, app-community#1827): otherwise the question is taken as the AI's and dropped.
+            if ($authorId === $clientId && $clientId > 0) {
+                $role = 'user';
+                $content = $body;
+            } elseif (in_array($authorId, $assistantIds, true)) {
                 $role = 'assistant';
                 $content = $channel === McpChatToolbox::CHANNEL_CUSTOMER && $private ? "[Interno — nota] {$body}" : $body;
             } elseif ($channel === McpChatToolbox::CHANNEL_WEB || $authorId === $clientId) {
