@@ -19,6 +19,9 @@ class McpChatLlmClient
 {
     /** The last round disables tool calls so the model must answer with what it already gathered. */
     private const MAX_ROUNDS = 10;
+
+    /** @var list<string> tools the model called in the current run */
+    private array $called = [];
     private const TIMEOUT_SECONDS = 60;
     private const CONNECT_TIMEOUT_SECONDS = 10;
     /** Attempts per model before moving to the next one (transient errors only). */
@@ -39,6 +42,7 @@ class McpChatLlmClient
     {
         $baseUrl = rtrim((string) ($config['base_url'] ?? ''), '/');
         $provider = strtolower($provider);
+        $this->called = [];
 
         if ($provider === 'claude' || str_contains($baseUrl, 'anthropic.com')) {
             return $this->runClaude($baseUrl, $config, $system, $history, $tools, $executor);
@@ -71,11 +75,12 @@ class McpChatLlmClient
                 throw new \RuntimeException('AI provider returned no message');
             }
             $calls = is_array($message['tool_calls'] ?? null) ? $message['tool_calls'] : [];
-            if ($calls === []) {
+            if ($calls === [] || $this->lastRoundText($round, (string) ($message['content'] ?? '')) !== null) {
                 return $this->requireText((string) ($message['content'] ?? ''));
             }
             $messages[] = $message;
             foreach ($calls as $call) {
+                $this->called[] = (string) ($call['function']['name'] ?? '');
                 $args = json_decode((string) ($call['function']['arguments'] ?? '{}'), true);
                 $messages[] = [
                     'role' => 'tool',
@@ -85,7 +90,7 @@ class McpChatLlmClient
             }
         }
 
-        throw new \RuntimeException('AI tool loop exceeded ' . self::MAX_ROUNDS . ' rounds');
+        throw $this->loopExceeded();
     }
 
     private function runClaude(string $baseUrl, array $config, string $system, array $history, array $tools, callable $executor): string
@@ -112,14 +117,13 @@ class McpChatLlmClient
             if ($stop === 'refusal') {
                 return 'Não posso ajudar com esse pedido.';
             }
-            if ($stop !== 'tool_use') {
-                $text = '';
-                foreach ($blocks as $block) {
-                    if (($block['type'] ?? '') === 'text') {
-                        $text .= (string) ($block['text'] ?? '');
-                    }
+            $text = '';
+            foreach ($blocks as $block) {
+                if (($block['type'] ?? '') === 'text') {
+                    $text .= (string) ($block['text'] ?? '');
                 }
-
+            }
+            if ($stop !== 'tool_use' || $this->lastRoundText($round, $text) !== null) {
                 return $this->requireText($text);
             }
 
@@ -136,6 +140,7 @@ class McpChatLlmClient
                 if (($block['type'] ?? '') !== 'tool_use') {
                     continue;
                 }
+                $this->called[] = (string) ($block['name'] ?? '');
                 $results[] = [
                     'type' => 'tool_result',
                     'tool_use_id' => (string) $block['id'],
@@ -145,7 +150,7 @@ class McpChatLlmClient
             $messages[] = ['role' => 'user', 'content' => $results];
         }
 
-        throw new \RuntimeException('AI tool loop exceeded ' . self::MAX_ROUNDS . ' rounds');
+        throw $this->loopExceeded();
     }
 
     private function runGemini(string $baseUrl, array $config, string $system, array $history, array $tools, callable $executor): string
@@ -176,9 +181,8 @@ class McpChatLlmClient
             $content = $decoded['candidates'][0]['content'] ?? null;
             $parts = is_array($content['parts'] ?? null) ? $content['parts'] : [];
             $calls = array_values(array_filter($parts, static fn ($p) => isset($p['functionCall'])));
-            if ($calls === []) {
-                $text = implode('', array_map(static fn ($p) => (string) ($p['text'] ?? ''), $parts));
-
+            $text = implode('', array_map(static fn ($p) => (string) ($p['text'] ?? ''), array_filter($parts, static fn ($p) => !isset($p['functionCall']) && empty($p['thought']))));
+            if ($calls === [] || $this->lastRoundText($round, $text) !== null) {
                 return $this->requireText($text);
             }
             $contents[] = ['role' => 'model', 'parts' => array_map(
@@ -190,6 +194,7 @@ class McpChatLlmClient
             $responses = [];
             foreach ($calls as $part) {
                 $name = (string) ($part['functionCall']['name'] ?? '');
+                $this->called[] = $name;
                 $responses[] = ['functionResponse' => [
                     'name' => $name,
                     'response' => ['result' => $this->execute($executor, $name, $part['functionCall']['args'] ?? [])],
@@ -198,7 +203,7 @@ class McpChatLlmClient
             $contents[] = ['role' => 'user', 'parts' => $responses];
         }
 
-        throw new \RuntimeException('AI tool loop exceeded ' . self::MAX_ROUNDS . ' rounds');
+        throw $this->loopExceeded();
     }
 
     /**
@@ -301,6 +306,25 @@ class McpChatLlmClient
      * @param array<string, mixed> $noTools provider-specific "do not call tools" setting
      * @return array<string, mixed>
      */
+    /**
+     * Last round: tools were switched off, but some models still ask for one. Whatever text came with the call
+     * is the answer (the caller returns it); with no text the loop ends with loopExceeded().
+     */
+    private function lastRoundText(int $round, string $text): ?string
+    {
+        return $round === self::MAX_ROUNDS - 1 && trim($text) !== '' ? $text : null;
+    }
+
+    /** Names the tools the model kept calling, so the log shows where it got stuck. */
+    private function loopExceeded(): \RuntimeException
+    {
+        $counts = array_count_values(array_filter($this->called));
+        arsort($counts);
+        $summary = implode(', ', array_map(static fn (string $n, int $c): string => "{$n} x{$c}", array_keys($counts), $counts));
+
+        return new \RuntimeException('AI tool loop exceeded ' . self::MAX_ROUNDS . ' rounds' . ($summary !== '' ? " (tools: {$summary})" : ''));
+    }
+
     private function finalRound(int $round, array $tools, array $noTools): array
     {
         return $tools !== [] && $round === self::MAX_ROUNDS - 1 ? $noTools : [];

@@ -88,6 +88,26 @@ class McpChatController
         }
     }
 
+    /** Post types (WordPress) / categories (MediaWiki) of a knowledge source, to choose what enters the AI (#1805). */
+    #[Route('/chat/knowledge/options', name: 'controleonline_mcp_chat_knowledge_options', methods: ['POST', 'OPTIONS'])]
+    public function knowledgeOptions(Request $request): Response
+    {
+        if ($request->getMethod() === 'OPTIONS') {
+            return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
+        }
+        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
+            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        }
+        $payload = json_decode($request->getContent() ?: '{}', true);
+        $source = is_array($payload['source'] ?? null) ? $payload['source'] : [];
+        $cid = isset($payload['company_id']) && is_numeric($payload['company_id']) ? (int) $payload['company_id'] : null;
+        try {
+            return new JsonResponse($this->chatService->knowledgeSourceOptions($source, $cid), Response::HTTP_OK, $this->corsHeaders());
+        } catch (\Throwable $e) {
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST, $this->corsHeaders());
+        }
+    }
+
     /** Instructions of the company's AI: defaults, what the company changed, and the help of each one (#1771). */
     #[Route('/chat/instructions', name: 'controleonline_mcp_chat_instructions_get', methods: ['GET', 'OPTIONS'])]
     public function getInstructions(Request $request): Response
