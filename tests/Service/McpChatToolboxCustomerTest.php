@@ -21,7 +21,7 @@ final class McpChatToolboxCustomerTest extends TestCase
     {
         $names = array_column($this->toolbox(null)->definitions(McpChatToolbox::CHANNEL_CUSTOMER, $this->task()), 'name');
 
-        self::assertSame(['handoff_to_human', 'classify_task', 'register_contact'], $names);
+        self::assertSame(['handoff_to_human', 'classify_task', 'resolve_ticket', 'register_contact'], $names);
     }
 
     public function testIdentifiedContactGetsOnlyReadOnlyMcpTools(): void
@@ -32,7 +32,7 @@ final class McpChatToolboxCustomerTest extends TestCase
         );
 
         self::assertSame(
-            ['handoff_to_human', 'classify_task', 'register_contact', 'list_my_companies', 'list_query_datasets', 'query_business_data'],
+            ['handoff_to_human', 'classify_task', 'resolve_ticket', 'register_contact', 'list_my_companies', 'list_query_datasets', 'query_business_data'],
             $names,
         );
     }

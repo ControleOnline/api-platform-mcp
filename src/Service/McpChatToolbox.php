@@ -26,6 +26,10 @@ class McpChatToolbox
 {
     public const CHANNEL_WEB = 'web';
     public const CHANNEL_CUSTOMER = 'customer';
+    /** The AI closes the request when its answer solved it (app-community#1813). */
+    public const RESOLVE_TOOL = 'resolve_ticket';
+    /** Requests the AI may close: its own and support ones (CRM deals end through their stages). */
+    public const RESOLVABLE_TYPES = ['ia', 'support'];
     public const HANDOFF_TYPES = ['relationship', 'support'];
 
     /** Mutating MCP tools are never offered to the chat. Marketing mutations are
@@ -55,6 +59,9 @@ class McpChatToolbox
             // The super admin talks to the AI itself: no handoff to humans (app-community#1789).
             $superAdmin = $this->contact !== null && $task !== null && $this->contact->superAdmin($task) !== null;
             $tools = $superAdmin ? [$this->classifyDefinition($task)] : [$this->handoffDefinition($task), $this->classifyDefinition($task)];
+            if ($task !== null && in_array($task->getType(), self::RESOLVABLE_TYPES, true)) {
+                $tools[] = $this->resolveDefinition();
+            }
             // One request per subject: look for existing ones and open/reopen separate ones (app-community#1797).
             if ($this->requestTools !== null && $task !== null && $task->getClient() !== null) {
                 array_push($tools, ...$this->requestTools->definitions());
@@ -126,6 +133,8 @@ class McpChatToolbox
                         => 'NOT DONE: you are talking to the super admin; keep the conversation with him (no handoff).',
                     $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
                     $name === 'classify_task' => $this->classify($task, $args),
+                    $name === self::RESOLVE_TOOL && in_array($task->getType(), self::RESOLVABLE_TYPES, true)
+                        => $this->resolve($task, $company, $args),
                     in_array($name, McpKnowledgeBase::NAMES, true) && ($owner = $this->knowledgeCompany($task)) !== null
                         => $this->knowledge->execute($owner, $name, $args),
                     in_array($name, McpChatRequestTools::NAMES, true) && $this->requestTools !== null => $this->requestTools->execute($name, $args, $task, $company),
@@ -209,6 +218,39 @@ class McpChatToolbox
 
         return 'OK: ' . ($result['saved'] !== [] ? 'saved ' . implode(', ', $result['saved']) : 'nothing new saved on the contact')
             . '; the team was notified to validate the company. Do not promise access to company data.';
+    }
+
+    /**
+     * Closes the request: the answer solved it. A new message of the customer within the reopen window
+     * (ticket-reopen-days) brings it back (api-platform-tasks).
+     */
+    private function resolve(Task $task, People $company, array $args): string
+    {
+        $task->setTaskStatus($this->statusService->discoveryStatus('closed', 'closed', (string) $task->getType()));
+        $this->touch($task);
+        $this->em->flush();
+        $this->note($task, $company, '[IA → encerrado] ' . trim((string) ($args['reason'] ?? '')));
+
+        return 'OK: request closed. Send your answer to the customer as usual; if he writes again, the request is reopened.';
+    }
+
+    private function resolveDefinition(): array
+    {
+        return [
+            'name' => self::RESOLVE_TOOL,
+            'description' => 'Close this request when your answer solves what the customer asked: for example you sent the '
+                . 'help article (wiki link) that answers it, the link of the task opened for it, or the customer confirmed '
+                . 'it is solved or has nothing else. Do not close while you still wait for information from the customer '
+                . 'or when a person must act. Send your final answer normally; if he writes again, the request is reopened.',
+            'schema' => [
+                'type' => 'object',
+                'properties' => [
+                    'reason' => ['type' => 'string', 'description' => 'What solved it (e.g. the article or task link sent).'],
+                ],
+                'required' => ['reason'],
+                'additionalProperties' => false,
+            ],
+        ];
     }
 
     private function classify(Task $task, array $args): string
