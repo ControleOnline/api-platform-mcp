@@ -330,6 +330,8 @@ class McpChatService
             }
 
             $answer = null;
+            // Built here, not inside the arrow function below: fn() captures by value, and the log must see the tools used.
+            $executor = $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed);
             foreach ($candidates as $i => [$provider, $config]) {
                 try {
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
@@ -338,7 +340,7 @@ class McpChatService
                         $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName),
                         $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),
-                        $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed),
+                        $executor,
                     ));
                     break;
                 } catch (McpChatProviderUnavailableException $e) {
@@ -449,6 +451,19 @@ class McpChatService
     private function requireInstructions(): McpChatInstructions
     {
         return $this->instructions ?? throw new \RuntimeException('AI instructions are not configured');
+    }
+
+    /**
+     * Post types / categories of a knowledge source being configured (app-community#1805).
+     *
+     * @param array<string, mixed> $source
+     * @return array{options: list<array{value: string, label: string}>}
+     */
+    public function knowledgeSourceOptions(array $source, ?int $companyId = null): array
+    {
+        $knowledge = $this->knowledge ?? throw new \RuntimeException('Knowledge base is not configured');
+
+        return ['options' => $knowledge->options($this->resolveCompany($companyId), $source)];
     }
 
     /** @return array{config_id: int} */

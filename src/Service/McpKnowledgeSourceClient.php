@@ -12,4 +12,11 @@ interface McpKnowledgeSourceClient
 
     /** @return array{id: string, title: string, url: string, text: string}|null */
     public function get(string $id): ?array;
+
+    /**
+     * What the source can be filtered by (WordPress post types, MediaWiki categories), for the settings screen.
+     *
+     * @return list<array{value: string, label: string}>
+     */
+    public function options(): array;
 }
