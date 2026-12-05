@@ -331,6 +331,7 @@ class McpChatService
 
             $answer = null;
             // Built here, not inside the arrow function below: fn() captures by value, and the log must see the tools used.
+            $this->knowledge?->resetLinks();
             $executor = $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed);
             foreach ($candidates as $i => [$provider, $config]) {
                 try {
@@ -362,7 +363,9 @@ class McpChatService
             if ($channel === McpChatToolbox::CHANNEL_CUSTOMER) {
                 $this->welcome($task, $author);
             }
-            $assistant = $this->addInteraction($task, $author, McpChatPrompts::cleanAnswer((string) $answer), $visibility, 'done');
+            $text = McpChatPrompts::cleanAnswer((string) $answer);
+            $text = $this->knowledge?->withLinks($text) ?? $text;
+            $assistant = $this->addInteraction($task, $author, $text, $visibility, 'done');
             $this->setStatus($userInteraction, 'done', flush: false);
             if (method_exists($task, 'setAlterDate')) {
                 $task->setAlterDate(new \DateTime('now'));
