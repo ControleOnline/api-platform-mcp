@@ -32,6 +32,15 @@ class McpChatAdminTools
     public const NAMES = [self::FIND_CLIENT, self::CREATE_TICKET, self::CREATE_ISSUE, self::LIST_ISSUES, ...McpChatPaperclipTools::NAMES];
     public const TICKET_TYPES = ['support', 'relationship'];
     public const DEFAULT_REPO = 'app-community';
+    /**
+     * app-community#1816: an explicit order of the super admin is already his confirmation; asking again annoyed
+     * him ("se eu pedi é porque é pra abrir... é chato demais ficar toda hora confirmando").
+     */
+    public const CONFIRM_RULE = 'If the super admin himself asked for it (his own message says what to create or change), '
+        . 'that request IS the confirmation: call with confirm=true right away, without asking again. Ask first only when '
+        . 'you are the one proposing it or something essential is missing. Call it once per item: the result says whether '
+        . 'it was created; never call it again for the same item, and never say it was created without an OK result.';
+    public const CONFIRM_PARAM = 'true when the super admin asked for it himself or confirmed your summary.';
     /** Screen of the request ({id}); env TICKET_URL overrides (app-community#1785). */
     public const DEFAULT_TICKET_URL = 'https://ia.controleonline.com/ticket/{id}';
 
@@ -65,8 +74,7 @@ class McpChatAdminTools
                 'name' => self::CREATE_TICKET,
                 'description' => 'Super admin only: open a support or relationship (sales) request on behalf of a client. '
                     . 'When he says who asked for it (a contact of the client), pass contact_id: the request is opened '
-                    . 'for that contact (the client goes in the notes) and its answers go to his WhatsApp. First show the super admin the client, contact, type, title and '
-                    . 'summary and ask for confirmation; call with confirm=true only after he confirms. Then send him the '
+                    . 'for that contact (the client goes in the notes) and its answers go to his WhatsApp. ' . self::CONFIRM_RULE . ' Then send him the '
                     . 'link of the request returned by the tool.',
                 'schema' => ['type' => 'object', 'properties' => [
                     'client_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'people_id from find_client.'],
@@ -75,7 +83,7 @@ class McpChatAdminTools
                     'type' => ['type' => 'string', 'enum' => self::TICKET_TYPES],
                     'title' => ['type' => 'string', 'description' => 'Short title (max 50 chars).'],
                     'summary' => ['type' => 'string', 'description' => 'What the client needs, for the team.'],
-                    'confirm' => ['type' => 'boolean', 'description' => 'true only after the super admin confirmed.'],
+                    'confirm' => ['type' => 'boolean', 'description' => self::CONFIRM_PARAM],
                 ], 'required' => ['client_id', 'type', 'title', 'summary', 'confirm'], 'additionalProperties' => false],
             ],
         ];
@@ -96,13 +104,12 @@ class McpChatAdminTools
             $tools[] = [
                 'name' => self::CREATE_ISSUE,
                 'description' => 'Super admin only: open a task (issue) in a ControleOnline GitHub repository to fix the system. '
-                    . 'Default repository app-community. Show him the title and description and ask for confirmation; call '
-                    . 'with confirm=true only after he confirms. Answer with the issue link.',
+                    . 'Default repository app-community. ' . self::CONFIRM_RULE . ' Answer with the issue link.',
                 'schema' => ['type' => 'object', 'properties' => [
                     'repository' => ['type' => 'string', 'description' => 'Any ControleOnline repository: app-community (default), api-community, api-platform-*, ui-*, or a client system such as lave-go, lave-go-api, app-lave-go.'],
                     'title' => ['type' => 'string'],
-                    'body' => ['type' => 'string', 'description' => 'What happens, steps to reproduce, expected behavior.'],
-                    'confirm' => ['type' => 'boolean', 'description' => 'true only after the super admin confirmed.'],
+                    'body' => ['type' => 'string', 'description' => 'What happens, steps to reproduce, expected behavior. Use real line breaks.'],
+                    'confirm' => ['type' => 'boolean', 'description' => self::CONFIRM_PARAM],
                 ], 'required' => ['title', 'body', 'confirm'], 'additionalProperties' => false],
             ];
         }
@@ -341,7 +348,17 @@ class McpChatAdminTools
             throw new \InvalidArgumentException('title and body are required.');
         }
         if (($args['confirm'] ?? false) !== true) {
-            return "NOT CREATED. Confirm with the super admin first: {$repo}, \"{$title}\". Then call again with confirm=true.";
+            return "NOT CREATED. If the super admin asked for it himself, call again now with confirm=true; otherwise confirm with him first: {$repo}, \"{$title}\".";
+        }
+        // app-community#1816: the same issue was created twice in a row (#1816 and #1817). An open issue with the same
+        // title created in the last 24 h is returned instead of a duplicate.
+        $existing = $this->recentIssue($repo, $title);
+        if ($existing !== null) {
+            return 'ALREADY EXISTS (not created again): issue #' . $existing['number'] . ': ' . $existing['html_url'];
+        }
+        // The model sometimes sends the line breaks escaped ("\\n"), which GitHub shows literally (#1818, #1819).
+        if (!str_contains($body, "\n")) {
+            $body = str_replace(['\\r\\n', '\\n'], "\n", $body);
         }
         $body .= sprintf("\n\n---\nAberta por %s pelo atendimento (IA), conversa #%d.", $admin->getName(), $conversation->getId());
         $response = ($this->http)('POST', "/repos/ControleOnline/{$repo}/issues", ['title' => mb_substr($title, 0, 200), 'body' => $body]);
@@ -350,6 +367,27 @@ class McpChatAdminTools
         }
 
         return 'OK: issue #' . $response['body']['number'] . ' created: ' . ($response['body']['html_url'] ?? '');
+    }
+
+    /**
+     * Open issue of the repository with the same title created in the last 24 hours (app-community#1816).
+     *
+     * @return array{number: int, html_url: string}|null
+     */
+    private function recentIssue(string $repo, string $title): ?array
+    {
+        $since = gmdate('Y-m-d\\TH:i:s\\Z', time() - 86400);
+        $response = ($this->http)('GET', "/repos/ControleOnline/{$repo}/issues?" . http_build_query(
+            ['state' => 'open', 'sort' => 'created', 'direction' => 'desc', 'since' => $since, 'per_page' => 30]), []);
+        $wanted = mb_strtolower(trim(mb_substr($title, 0, 200)));
+        foreach ($response['status'] === 200 ? (array) $response['body'] : [] as $issue) {
+            if (is_array($issue) && !isset($issue['pull_request']) && ($issue['created_at'] ?? '') >= $since
+                && mb_strtolower(trim((string) ($issue['title'] ?? ''))) === $wanted) {
+                return ['number' => (int) $issue['number'], 'html_url' => (string) ($issue['html_url'] ?? '')];
+            }
+        }
+
+        return null;
     }
 
     /** @param array<string, mixed> $args */
