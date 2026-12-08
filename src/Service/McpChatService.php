@@ -54,6 +54,7 @@ class McpChatService
         private readonly ?McpChatContact $contact = null,
         private readonly ?McpChatInstructions $instructions = null,
         private readonly ?McpKnowledgeBase $knowledge = null,
+        private readonly ?McpChatVoice $voice = null,
     ) {
     }
 
@@ -326,6 +327,8 @@ class McpChatService
                     $assistantIds[] = (int) $by->getId();
                 }
             }
+            // Answer in audio when the company's AI voice asks for it (api-whisper#19).
+            $speak = $channel === McpChatToolbox::CHANNEL_CUSTOMER && (bool) $this->voice?->wantsAudio($company, $userInteraction);
             $candidates = $this->providers->candidates($company, isset($data['provider']) ? (string) $data['provider'] : null);
             if ($candidates === []) {
                 throw new \RuntimeException('AI provider not configured for this company');
@@ -340,7 +343,8 @@ class McpChatService
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
                         $provider,
                         $config,
-                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName),
+                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName)
+                            . ($speak ? $this->voice->prompt($company) : ''),
                         $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),
                         $executor,
@@ -367,7 +371,17 @@ class McpChatService
             }
             $text = McpChatPrompts::cleanAnswer((string) $answer);
             $text = $this->knowledge?->withLinks($text) ?? $text;
+            // Spoken before the answer is saved: saving it sends it to the customer (with the audio, when there is one).
+            $audio = $speak ? $this->voice->audio($company, $text) : null;
+            if ($audio !== null) {
+                // The synthesis may outlast MySQL's wait_timeout.
+                $this->ensureConnection();
+                $audio = $this->voice->store($company, $audio);
+            }
             $assistant = $this->addInteraction($task, $author, $text, $visibility, 'done');
+            if ($audio !== null) {
+                $assistant->setFile($audio);
+            }
             $this->setStatus($userInteraction, 'done', flush: false);
             if (method_exists($task, 'setAlterDate')) {
                 $task->setAlterDate(new \DateTime('now'));
@@ -442,6 +456,12 @@ class McpChatService
         } catch (\Throwable) {
             // Nothing else to do: the error is in the log.
         }
+    }
+
+    /** The company of a configuration request, within the user's scope. */
+    public function companyFor(?int $companyId): People
+    {
+        return $this->resolveCompany($companyId);
     }
 
     /** @return array{default: string} */
