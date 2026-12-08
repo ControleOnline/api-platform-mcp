@@ -241,8 +241,9 @@ class McpChatAdminTools
             return 'OK: request #' . $duplicate->getId() . ' was already open for this client with this title (not opened again). '
                 . 'Link (send it to the super admin): ' . self::ticketUrl((int) $duplicate->getId());
         }
+        $phoneWarning = '';
         if ($contact && $newPhone !== null && !in_array($newPhone, self::phones($contact), true)) {
-            $this->addPhone($contact, $newPhone);
+            $phoneWarning = $this->addPhone($contact, $newPhone);
         }
 
         $task = new Task();
@@ -296,7 +297,8 @@ class McpChatAdminTools
             . ($contact && $phones !== [] ? '. The answers go to the WhatsApp of ' . $contact->getName()
                 . ' (Meta only delivers free messages up to 24h after his last message to us)' : '')
             . $attending
-            . '. Link (send it to the super admin): ' . self::ticketUrl((int) $task->getId());
+            . '. Link (send it to the super admin): ' . self::ticketUrl((int) $task->getId())
+            . $phoneWarning;
     }
 
     /**
@@ -375,15 +377,36 @@ class McpChatAdminTools
         return preg_match('/^55\d{10,11}$/', $digits) === 1 ? $digits : null;
     }
 
-    private function addPhone(People $people, string $digits): void
+    /**
+     * The number is a key: it belongs to one people only (phone_number_unique, api-platform-integration#130).
+     * An existing row is reused; a number of another people is not taken. Returns the warning for the tool's answer.
+     */
+    private function addPhone(People $people, string $digits): string
     {
+        $criteria = ['ddi' => (int) substr($digits, 0, 2), 'ddd' => (int) substr($digits, 2, 2), 'phone' => (int) substr($digits, 4)];
+        $phone = $this->em->getRepository(Phone::class)->findOneBy($criteria);
+        if ($phone instanceof Phone) {
+            $owner = $phone->getPeople();
+            if ($owner instanceof People && $owner->getId() !== $people->getId()) {
+                return ' WARNING: the number ' . $digits . ' already belongs to ' . $owner->getName() . ' (#' . $owner->getId()
+                    . ') and was NOT added to ' . $people->getName() . '; tell the super admin.';
+            }
+            if (!$owner instanceof People) {
+                $phone->setPeople($people);
+                $people->getPhone()?->add($phone);
+            }
+
+            return '';
+        }
         $phone = new Phone();
-        $phone->setDdi((int) substr($digits, 0, 2));
-        $phone->setDdd((int) substr($digits, 2, 2));
-        $phone->setPhone((int) substr($digits, 4));
+        $phone->setDdi($criteria['ddi']);
+        $phone->setDdd($criteria['ddd']);
+        $phone->setPhone($criteria['phone']);
         $phone->setPeople($people);
         $this->em->persist($phone);
         $people->getPhone()?->add($phone);
+
+        return '';
     }
 
     /** People linked to a company (employees, owners...), up to 15. @return list<array<string, mixed>> */
