@@ -30,7 +30,8 @@ final class McpChatVoiceAnswerTest extends TestCase
         $voice = $this->createMock(McpChatVoice::class);
         $voice->method('wantsAudio')->willReturn(true);
         $voice->method('prompt')->willReturn("\n\nVOZ: fale devagar");
-        $voice->expects(self::once())->method('speak')->with(self::anything(), 'Seu pedido chega amanhã.')->willReturn($audio);
+        $voice->expects(self::once())->method('audio')->with(self::anything(), 'Seu pedido chega amanhã.')->willReturn('OggS-audio');
+        $voice->expects(self::once())->method('store')->with(self::anything(), 'OggS-audio')->willReturn($audio);
 
         [$answer, $system] = $this->answer($voice);
 
@@ -44,7 +45,7 @@ final class McpChatVoiceAnswerTest extends TestCase
     {
         $voice = $this->createMock(McpChatVoice::class);
         $voice->method('wantsAudio')->willReturn(false);
-        $voice->expects(self::never())->method('speak');
+        $voice->expects(self::never())->method('audio');
 
         [$answer, $system] = $this->answer($voice);
 

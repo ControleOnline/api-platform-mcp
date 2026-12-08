@@ -6,6 +6,7 @@ namespace ControleOnline\Controller;
 
 use ControleOnline\Service\McpChatService;
 use ControleOnline\Service\McpChatVoice;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -20,6 +21,7 @@ class McpChatVoiceController
         private readonly McpChatService $chatService,
         private readonly McpChatVoice $voice,
         private readonly AuthorizationCheckerInterface $authorizationChecker,
+        private readonly ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -50,8 +52,14 @@ class McpChatVoiceController
     {
         return $this->handle($request, function () use ($request) {
             $payload = $this->payload($request);
-
-            return $this->voice->preview($this->company($payload), is_array($payload['config'] ?? null) ? $payload['config'] + ['text' => $payload['text'] ?? ''] : $payload);
+            $company = $this->company($payload);
+            try {
+                return $this->voice->preview($company, is_array($payload['config'] ?? null) ? $payload['config'] + ['text' => $payload['text'] ?? ''] : $payload);
+            } catch (\Throwable $e) {
+                // The detail (api-whisper address, HTTP status) stays in the log.
+                $this->logger?->warning('AI voice preview failed: ' . $e->getMessage());
+                throw new \RuntimeException('Não foi possível gerar a prévia agora. Tente novamente em instantes.');
+            }
         });
     }
 

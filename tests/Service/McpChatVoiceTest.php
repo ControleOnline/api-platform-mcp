@@ -70,26 +70,31 @@ final class McpChatVoiceTest extends TestCase
         self::assertStringContainsString('Cadência da fala: Pausada', $prompt);
     }
 
-    public function testSpeaksWithTheCompanyVoice(): void
+    public function testSpeaksWithTheCompanyVoiceAndStoresTheAudio(): void
     {
         $file = new File();
         $speech = $this->speech(true);
-        $speech->expects(self::once())->method('speakToFile')
-            ->with(self::isInstanceOf(People::class), 'Seu pedido chega amanhã.', 'pt_BR-jeff-medium', 0.8, 0.5)
-            ->willReturn($file);
+        $speech->expects(self::once())->method('speak')
+            ->with('Seu pedido chega amanhã.', 'pt_BR-jeff-medium', 0.8, 0.5)
+            ->willReturn('OggS-audio');
+        $speech->expects(self::once())->method('storeAudio')->with(self::isInstanceOf(People::class), 'OggS-audio')->willReturn($file);
         $voice = new McpChatVoice($this->em($this->row(['voice' => 'pt_BR-jeff-medium', 'speed' => 0.8, 'pause' => 0.5])), $speech);
 
-        self::assertSame($file, $voice->speak($this->company(), 'Seu pedido chega amanhã.'));
+        self::assertSame('OggS-audio', $voice->audio($this->company(), 'Seu pedido chega amanhã.'));
+        self::assertSame($file, $voice->store($this->company(), 'OggS-audio'));
     }
 
-    public function testAnswersWithLinksOrFailuresStayInText(): void
+    public function testLinksLongAnswersAndFailuresStayInText(): void
     {
         $speech = $this->speech(true);
-        $speech->expects(self::once())->method('speakToFile')->willThrowException(new \RuntimeException('down'));
+        $speech->expects(self::once())->method('speak')->willThrowException(new \RuntimeException('down'));
+        $speech->expects(self::once())->method('storeAudio')->willThrowException(new \RuntimeException('db'));
         $voice = new McpChatVoice($this->em($this->row([])), $speech);
 
-        self::assertNull($voice->speak($this->company(), 'Veja https://exemplo.com/pedido'));
-        self::assertNull($voice->speak($this->company(), 'Seu pedido chega amanhã.'));
+        self::assertNull($voice->audio($this->company(), 'Veja https://exemplo.com/pedido'));
+        self::assertNull($voice->audio($this->company(), str_repeat('palavra ', 300)));
+        self::assertNull($voice->audio($this->company(), 'Seu pedido chega amanhã.'));
+        self::assertNull($voice->store($this->company(), 'OggS-audio'));
     }
 
     public function testPreviewUsesTheSettingsOnScreen(): void

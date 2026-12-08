@@ -372,7 +372,12 @@ class McpChatService
             $text = McpChatPrompts::cleanAnswer((string) $answer);
             $text = $this->knowledge?->withLinks($text) ?? $text;
             // Spoken before the answer is saved: saving it sends it to the customer (with the audio, when there is one).
-            $audio = $speak ? $this->voice->speak($company, $text) : null;
+            $audio = $speak ? $this->voice->audio($company, $text) : null;
+            if ($audio !== null) {
+                // The synthesis may outlast MySQL's wait_timeout.
+                $this->ensureConnection();
+                $audio = $this->voice->store($company, $audio);
+            }
             $assistant = $this->addInteraction($task, $author, $text, $visibility, 'done');
             if ($audio !== null) {
                 $assistant->setFile($audio);

@@ -23,6 +23,8 @@ class McpChatVoice
     public const CONFIG_KEY = 'ai-voice';
     public const MODES = ['never', 'audio', 'always'];
     private const MAX_TEXT = 1000;
+    /** Longer answers go as text (api-whisper cuts the spoken text at TTS_MAX_CHARS = 2000). */
+    private const MAX_SPOKEN = 1500;
 
     public function __construct(
         private readonly EntityManagerInterface $em,
@@ -134,19 +136,32 @@ class McpChatVoice
     }
 
     /**
-     * The answer spoken as an "ai-voice" audio file, or null (the answer then goes as text): answers with links stay
-     * written (a link must be clickable) and a synthesis failure never blocks the answer.
+     * The answer spoken (OGG/Opus bytes), or null: the answer then goes as text. Answers with links stay written
+     * (a link must be clickable), long ones too (the audio would be cut), and a synthesis failure never blocks
+     * the answer.
      */
-    public function speak(People $company, string $text): ?File
+    public function audio(People $company, string $text): ?string
     {
-        if (trim($text) === '' || preg_match('~https?://~i', $text)) {
+        if (trim($text) === '' || mb_strlen($text) > self::MAX_SPOKEN || preg_match('~https?://~i', $text)) {
             return null;
         }
         $config = $this->load($company);
         try {
-            return $this->speech->speakToFile($company, $text, $config['voice'], $config['speed'], $config['pause']);
+            return $this->speech->speak($text, $config['voice'], $config['speed'], $config['pause']);
         } catch (\Throwable $e) {
             $this->logger?->warning('AI voice: synthesis failed, answering in text: ' . $e->getMessage(), ['company' => $company->getId()]);
+
+            return null;
+        }
+    }
+
+    /** The audio stored as the company's "ai-voice" file, or null when it cannot be stored. */
+    public function store(People $company, string $audio): ?File
+    {
+        try {
+            return $this->speech->storeAudio($company, $audio);
+        } catch (\Throwable $e) {
+            $this->logger?->warning('AI voice: audio not stored, answering in text: ' . $e->getMessage(), ['company' => $company->getId()]);
 
             return null;
         }
