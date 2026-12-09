@@ -156,6 +156,9 @@ class McpServerService
                 ...($this->businessTools?->canMarketing()
                     ? McpBusinessTools::marketingDefinitions(!$this->isReadOnly())
                     : []),
+                ...($this->businessTools?->canShopee()
+                    ? McpBusinessTools::shopeeDefinitions(!$this->isReadOnly())
+                    : []),
                 [
                     'name' => 'list_capabilities',
                     'description' => 'Lists current MCP capabilities and write policy.',
@@ -182,7 +185,8 @@ class McpServerService
             throw new \InvalidArgumentException('Tool name is required');
         }
 
-        if (in_array($name, ['write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post', 'mercadolivre_import_products'], true) && $this->isReadOnly()) {
+        $writeTools = ['write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post', 'mercadolivre_import_products', ...McpBusinessTools::SHOPEE_WRITE_TOOLS];
+        if (in_array($name, $writeTools, true) && $this->isReadOnly()) {
             throw new \InvalidArgumentException('Write operations are disabled');
         }
 
@@ -203,7 +207,9 @@ class McpServerService
             'mercadolivre_get_order', 'mercadolivre_import_products' => $this->businessTools?->call((string) $name, $arguments)
                 ?? throw new \RuntimeException('Business data tools are not configured'),
             'list_capabilities' => $this->discovery(),
-            default => throw new \InvalidArgumentException("Unknown tool: {$name}"),
+            default => in_array($name, McpBusinessTools::shopeeToolNames(), true) && $this->businessTools?->canShopee()
+                ? $this->businessTools->call((string) $name, $arguments)
+                : throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
 
         return [
