@@ -12,6 +12,11 @@ services:
         autowire: true
         autoconfigure: true
 
+    # MediaWiki gateway (app-community#1805): credentials come from MEDIAWIKI_* env vars on the server.
+    ControleOnline\Service\McpWikiTools:
+        arguments:
+            $http: null
+
     ControleOnline\Service\McpCompanyScopeProviderInterface:
         alias: ControleOnline\Service\PeopleRoleCompanyScopeProvider
 
