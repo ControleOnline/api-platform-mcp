@@ -7,6 +7,7 @@ namespace ControleOnline\Service;
 final class McpBusinessTools
 {
     use McpLinkedInTools;
+    use McpAmazonTools;
     use McpMarketingTools;
     private const DATASETS = [
         'sales', 'orders', 'invoices', 'products', 'inventory', 'wallets',
@@ -20,6 +21,7 @@ final class McpBusinessTools
         private readonly ?McpLinkedInProviderInterface $linkedInProvider = null,
         private readonly ?McpMercadoLivreProviderInterface $mercadoLivreProvider = null,
         private readonly ?McpMarketingProviderInterface $marketingProvider = null,
+        private readonly ?McpAmazonProviderInterface $amazonProvider = null,
     ) {
     }
 
@@ -201,7 +203,9 @@ final class McpBusinessTools
                 $this->marketingAmountMicros($arguments),
                 (bool) ($arguments['force'] ?? false),
             ),
-            default => throw new \InvalidArgumentException('Unknown business data tool'),
+            default => str_starts_with($name, 'amazon_')
+                ? $this->callAmazon($name, $arguments)
+                : throw new \InvalidArgumentException('Unknown business data tool'),
         };
     }
 
