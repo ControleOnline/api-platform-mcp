@@ -37,6 +37,8 @@ class McpChatToolbox
      *  point of #100 — the UI enforces confirmation before sending force=true. */
     private const BLOCKED_TOOLS = [
         'write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post', 'mercadolivre_import_products',
+        // Amazon writes (stock, price, order import) stay on the authenticated /mcp endpoint only (#1209).
+        'amazon_import_orders', 'amazon_update_listing_quantity', 'amazon_update_listing_price', 'amazon_sync_stock',
     ];
 
     public function __construct(
