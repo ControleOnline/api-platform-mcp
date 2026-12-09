@@ -9,6 +9,7 @@ final class McpBusinessTools
     use McpLinkedInTools;
     use McpAmazonTools;
     use McpMarketingTools;
+    use McpShopeeTools;
     private const DATASETS = [
         'sales', 'orders', 'invoices', 'products', 'inventory', 'wallets',
         'employees', 'clients', 'suppliers', 'salespeople', 'commissions',
@@ -22,6 +23,7 @@ final class McpBusinessTools
         private readonly ?McpMercadoLivreProviderInterface $mercadoLivreProvider = null,
         private readonly ?McpMarketingProviderInterface $marketingProvider = null,
         private readonly ?McpAmazonProviderInterface $amazonProvider = null,
+        private readonly ?McpShopeeProviderInterface $shopeeProvider = null,
     ) {
     }
 
@@ -203,9 +205,11 @@ final class McpBusinessTools
                 $this->marketingAmountMicros($arguments),
                 (bool) ($arguments['force'] ?? false),
             ),
-            default => str_starts_with($name, 'amazon_')
-                ? $this->callAmazon($name, $arguments)
-                : throw new \InvalidArgumentException('Unknown business data tool'),
+            default => match (true) {
+                str_starts_with($name, 'amazon_') => $this->callAmazon($name, $arguments),
+                str_starts_with($name, 'shopee_') => $this->callShopee($name, $arguments),
+                default => throw new \InvalidArgumentException('Unknown business data tool'),
+            },
         };
     }
 
