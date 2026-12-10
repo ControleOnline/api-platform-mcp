@@ -66,15 +66,24 @@ services:
     ControleOnline\Service\McpChatInstructions:
         autowire: true
 
-    # Super admin tools of the customer channel: tickets on behalf of clients, GitHub tasks (#1779/#1780)
+    # The AI accesses ONLY the MCP (app-community#1878): the capabilities below are MCP tool providers
+    # (tag controleonline.mcp_tool_provider through autoconfigure), offered only to the platform super admin.
+    # Clients and tickets on behalf of clients (#1779/#1780)
     ControleOnline\Service\McpChatAdminTools:
         autowire: true
+        autoconfigure: true
+
+    # GitHub of the ControleOnline organization; GITHUB_ISSUES_TOKEN only on the server
+    ControleOnline\Service\McpGithubTools:
+        autowire: true
+        autoconfigure: true
         arguments:
             $http: null
 
-    # Bridge to Paperclip for the super admin (app-community#1781); PAPERCLIP_URL / PAPERCLIP_API_KEY on the server
-    ControleOnline\Service\McpChatPaperclipTools:
+    # Paperclip (app-community#1781); PAPERCLIP_URL / PAPERCLIP_API_KEY only on the server
+    ControleOnline\Service\McpPaperclipTools:
         autowire: true
+        autoconfigure: true
         arguments:
             $http: null
 

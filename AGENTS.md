@@ -4,3 +4,4 @@
 - Regras transversais de qualidade, modularizacao e limites de componente vivem em `https://github.com/ControleOnline/agents-mcp/blob/master/skills/shared/code-quality.md`.
 - Quando houver detalhe especifico de implementacao, prefira comentar no codigo em ingles perto da regra.
 - Este arquivo deve ficar curto e servir apenas como ponte para as fontes oficiais.
+- Regra: a IA só acessa o MCP; toda capacidade nova vira tool no MCP (`docs/mcp-chat.md#regra-ia-só-acessa-o-mcp`, app-community#1878).
