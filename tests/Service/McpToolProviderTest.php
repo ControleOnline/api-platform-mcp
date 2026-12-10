@@ -59,4 +59,11 @@ final class McpToolProviderTest extends TestCase
         $this->assertTrue($denied['isError']);
         $this->assertSame('Não permitido.', $denied['content'][0]['text']);
     }
+
+    public function testWithoutBusinessToolsOnlyBaseAndProviderToolsAreListed(): void
+    {
+        $server = new McpServerService(true, null, null, null, [$this->provider()]);
+        $names = array_column($server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['result']['tools'], 'name');
+        $this->assertSame(['list_my_companies', 'health_check', 'demo_read', 'list_capabilities'], $names);
+    }
 }
