@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ControleOnline\Service;
 
 use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
 /**
  * Minimal MCP JSON-RPC server with scoped query and optional mutation tools.
@@ -28,6 +29,9 @@ class McpServerService
         private readonly ?McpBusinessTools $businessTools = null,
         private readonly ?LoggerInterface $logger = null,
         private readonly ?McpWikiTools $wikiTools = null,
+        /** @var iterable<McpToolProviderInterface> */
+        #[AutowireIterator('controleonline.mcp_tool_provider')]
+        private readonly iterable $toolProviders = [],
     ) {
     }
 
@@ -164,6 +168,7 @@ class McpServerService
                     ? McpBusinessTools::shopeeDefinitions(!$this->isReadOnly())
                     : []),
                 ...($this->canUseWiki() ? McpWikiTools::definitions(!$this->isReadOnly()) : []),
+                ...$this->providedDefinitions(),
                 [
                     'name' => 'list_capabilities',
                     'description' => 'Lists current MCP capabilities and write policy.',
@@ -193,6 +198,25 @@ class McpServerService
         $writeTools = ['write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post', 'mercadolivre_import_products', ...McpBusinessTools::AMAZON_WRITE_TOOLS, ...McpBusinessTools::SHOPEE_WRITE_TOOLS];
         if (in_array($name, $writeTools, true) && $this->isReadOnly()) {
             throw new \InvalidArgumentException('Write operations are disabled');
+        }
+
+        $provider = $this->providerOf((string) $name);
+        if ($provider !== null) {
+            try {
+                $content = $provider->call((string) $name, $arguments, !$this->readOnly);
+            } catch (\InvalidArgumentException $e) {
+                return ['content' => [['type' => 'text', 'text' => $e->getMessage()]], 'isError' => true];
+            }
+
+            return [
+                'content' => [
+                    [
+                        'type' => 'text',
+                        'text' => json_encode($content, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                    ],
+                ],
+                'isError' => false,
+            ];
         }
 
         if (in_array($name, McpWikiTools::NAMES, true)) {
@@ -239,6 +263,32 @@ class McpServerService
             ],
             'isError' => false,
         ];
+    }
+
+    /** @return list<array<string, mixed>> tools of the registered providers the current user may call */
+    private function providedDefinitions(): array
+    {
+        $tools = [];
+        foreach ($this->toolProviders as $provider) {
+            foreach ($provider->definitions(!$this->readOnly) as $tool) {
+                $tools[] = $tool;
+            }
+        }
+
+        return $tools;
+    }
+
+    private function providerOf(string $name): ?McpToolProviderInterface
+    {
+        foreach ($this->toolProviders as $provider) {
+            foreach ($provider->definitions(!$this->readOnly) as $tool) {
+                if (($tool['name'] ?? null) === $name) {
+                    return $provider;
+                }
+            }
+        }
+
+        return null;
     }
 
     /** @return array{companies: list<array{id: int, name: string, alias: string}>} */
