@@ -33,6 +33,14 @@ Expõe o endpoint HTTP `/mcp` para agentes de IA (LLMs) consultarem dados e, qua
 
 Datas de vendas e faturas usam o fuso `APP_TIMEZONE` da API. O escopo de empresas é recalculado no banco do tenant para cada solicitação; `app-domain`, `Origin` e `Referer` enviados pelo cliente não alteram o tenant de um token.
 
+## Ferramentas de outros pacotes e apps
+
+Um pacote ou app acrescenta ferramentas ao `/mcp` (mesmo endpoint, OAuth e descoberta) implementando
+`ControleOnline\Service\McpToolProviderInterface`: `definitions($writeEnabled)` devolve só as ferramentas que o
+usuário atual pode chamar e `call($name, $arguments, $writeEnabled)` executa. Com `autoconfigure` o serviço recebe a
+tag `controleonline.mcp_tool_provider` sozinho. Use um prefixo nos nomes (ex.: `monitor_` no api-monitor);
+`InvalidArgumentException` volta ao cliente como erro da ferramenta.
+
 ## Configuração e validação local
 
 1. Instale a versão da task dos módulos API `controleonline/mcp` e `controleonline/users` no `api-community` e registre o provider de consultas no container.
