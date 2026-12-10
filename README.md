@@ -37,8 +37,17 @@ Datas de vendas e faturas usam o fuso `APP_TIMEZONE` da API. O escopo de empresa
 
 Um pacote ou app acrescenta ferramentas ao `/mcp` (mesmo endpoint, OAuth e descoberta) implementando
 `ControleOnline\Service\McpToolProviderInterface`: `definitions($writeEnabled)` devolve só as ferramentas que o
-usuário atual pode chamar e `call($name, $arguments, $writeEnabled)` executa. Com `autoconfigure` o serviço recebe a
-tag `controleonline.mcp_tool_provider` sozinho. Use um prefixo nos nomes (ex.: `monitor_` no api-monitor);
+usuário atual pode chamar e `call($name, $arguments, $writeEnabled)` executa. Registre a tag
+`controleonline.mcp_tool_provider` no `config/services.yaml` do app:
+
+```yaml
+services:
+    _instanceof:
+        ControleOnline\Service\McpToolProviderInterface:
+            tags: ['controleonline.mcp_tool_provider']
+```
+
+Use um prefixo nos nomes (ex.: `monitor_` no api-monitor);
 `InvalidArgumentException` volta ao cliente como erro da ferramenta.
 
 ## Configuração e validação local
