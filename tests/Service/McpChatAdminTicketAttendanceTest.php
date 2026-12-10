@@ -105,7 +105,7 @@ final class McpChatAdminTicketAttendanceTest extends TestCase
         $tools = new class ($duplicate, $em, $statuses, $queue) extends McpChatAdminTools {
             public function __construct(private ?Task $duplicate, EntityManagerInterface $em, StatusService $statuses, McpChatQueue $queue)
             {
-                parent::__construct($em, $statuses, null, static fn () => ['status' => 200, 'body' => []], null, null, $queue);
+                parent::__construct($em, $statuses, null, $queue);
             }
 
             protected function findRecentDuplicate(People $company, array $clients, string $type, string $name): ?Task

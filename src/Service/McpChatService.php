@@ -30,6 +30,10 @@ use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
  *   classifies the ticket and hands off to relationship (CRM) or support. Employees answer the
  *   customer themselves in CRM/Support; an employee reply takes the conversation from the AI.
  * - assign(): an employee puts the AI on a CRM/support ticket; the AI makes the first contact.
+ *
+ * RULE (app-community#1878): the AI accesses ONLY the MCP, nothing inside the system. Its tools come from its MCP
+ * client (McpChatToolbox), run as the user of the conversation. Every new capability becomes an MCP tool; it is
+ * forbidden to give the AI direct access to services, repositories, the database, HTTP clients or tokens.
  */
 class McpChatService
 {

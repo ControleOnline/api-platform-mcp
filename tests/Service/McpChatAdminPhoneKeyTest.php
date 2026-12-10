@@ -113,7 +113,7 @@ final class McpChatAdminPhoneKeyTest extends TestCase
         $tools = new class ($em, $statuses) extends McpChatAdminTools {
             public function __construct(EntityManagerInterface $em, StatusService $statuses)
             {
-                parent::__construct($em, $statuses, null, static fn () => ['status' => 200, 'body' => []]);
+                parent::__construct($em, $statuses);
             }
 
             protected function findRecentDuplicate(People $company, array $clients, string $type, string $name): ?Task
