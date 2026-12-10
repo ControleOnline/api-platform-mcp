@@ -47,7 +47,7 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
         ?callable $github = null,
         private readonly ?McpTicketManager $ticketManager = null,
     ) {
-        $this->github = $github ?? McpChatAdminTools::githubRequest(...);
+        $this->github = $github ?? McpGithubClient::request(...);
     }
 
     public function key(): string
@@ -82,7 +82,7 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
         $company = $this->peopleRole->getMainCompany();
         // Ticket manager of the main company (app-community#1819); without one, the platform GitHub.
         $this->target = $this->ticketManager?->configured($company);
-        if ($this->target === null && !McpChatAdminTools::githubEnabled()) {
+        if ($this->target === null && !McpGithubClient::enabled()) {
             return ['tasks' => count($tasks), 'message' => 'Nenhum gerenciador de chamados configurado: nada foi aberto.'];
         }
         $candidates = $this->providers->candidates($company, null);
@@ -180,7 +180,7 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
         if ($this->target !== null) {
             return $this->ticketManager->create($this->target, $title, $body)['url'];
         }
-        $response = ($this->github)('POST', '/repos/ControleOnline/' . McpChatAdminTools::DEFAULT_REPO . '/issues', ['title' => $title, 'body' => $body]);
+        $response = ($this->github)('POST', '/repos/ControleOnline/' . McpGithubTools::DEFAULT_REPO . '/issues', ['title' => $title, 'body' => $body]);
         if ($response['status'] !== 201) {
             throw new \RuntimeException('GitHub did not create the weekly review issue (HTTP ' . $response['status'] . ').');
         }

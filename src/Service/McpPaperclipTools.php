@@ -5,18 +5,18 @@ declare(strict_types=1);
 namespace ControleOnline\Service;
 
 use ControleOnline\Entity\People;
-use ControleOnline\Entity\Task;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 
 /**
- * Bridge to Paperclip (ia.controleonline.com), where the AI agents work the GitHub issues of the system
- * (app-community#1781). Only the platform's super admin gets these tools (through McpChatAdminTools):
- * follow the progress of the issues and of the agents' runs, and, after his confirmation, comment,
- * change the status or open an issue there. Credentials only on the server: PAPERCLIP_URL and
- * PAPERCLIP_API_KEY (board key of a dedicated Paperclip user); PAPERCLIP_COMPANY_ID is optional.
+ * Paperclip (ia.controleonline.com), where the AI agents work the GitHub issues of the system, as MCP tools
+ * (app-community#1781, #1878): issues, runs and the status of the agents; comment, change the status or open an
+ * issue (write policy of the MCP). Only for the platform super admin. Credentials only on the server: PAPERCLIP_URL
+ * and PAPERCLIP_API_KEY (board key of a dedicated Paperclip user); PAPERCLIP_COMPANY_ID is optional.
+ *
+ * Every AI (the company's attendance AI included) reaches Paperclip only through these tools.
  */
-class McpChatPaperclipTools
+class McpPaperclipTools implements McpToolProviderInterface
 {
     public const ISSUES = 'paperclip_issues';
     public const ISSUE = 'paperclip_issue';
@@ -24,7 +24,12 @@ class McpChatPaperclipTools
     public const COMMENT = 'paperclip_comment';
     public const UPDATE = 'paperclip_update_issue';
     public const CREATE = 'paperclip_create_issue';
-    public const NAMES = [self::ISSUES, self::ISSUE, self::RUNS, self::COMMENT, self::UPDATE, self::CREATE];
+    public const AGENTS = 'paperclip_agents';
+    public const WRITES = [self::COMMENT, self::UPDATE, self::CREATE];
+    public const NAMES = [self::ISSUES, self::ISSUE, self::RUNS, self::AGENTS, self::COMMENT, self::UPDATE, self::CREATE];
+    public const CONFIRM_RULE = 'If the user himself asked for it (his own message says what to create or change), that request IS '
+        . 'the confirmation: call with confirm=true right away. Ask first only when you are the one proposing it. Call it '
+        . 'once per item and never say it was done without an OK result.';
     public const ACTIVE = 'todo,in_progress,in_review,blocked';
     public const STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
 
@@ -34,7 +39,7 @@ class McpChatPaperclipTools
     /** @var array<string, string>|null */
     private ?array $agentNames = null;
 
-    public function __construct(?callable $http = null)
+    public function __construct(private readonly PeopleRoleService $roles, ?callable $http = null)
     {
         $this->http = $http ?? self::request(...);
     }
@@ -44,19 +49,21 @@ class McpChatPaperclipTools
         return self::env('PAPERCLIP_URL') !== '' && self::env('PAPERCLIP_API_KEY') !== '';
     }
 
-    /** @return list<array{name: string, description: string, schema: array<string, mixed>}> */
-    public function definitions(): array
+    public function definitions(bool $writeEnabled): array
     {
-        $confirm = ['type' => 'boolean', 'description' => McpChatAdminTools::CONFIRM_PARAM];
+        if (!self::enabled() || !$this->superAdmin()) {
+            return [];
+        }
+        $confirm = ['type' => 'boolean', 'description' => 'true when the user asked for it himself or confirmed your summary.'];
         $issue = ['type' => 'string', 'description' => 'Paperclip identifier (e.g. CON-785) or id.'];
 
-        return [
+        $tools = [
             [
                 'name' => self::ISSUES,
                 'description' => 'Super admin only: Paperclip, where the AI agents work the GitHub issues of the system. Lists '
                     . 'its issues (identifier, title, status, agent, last update). Search by text, e.g. "app-community#1785", '
                     . 'or a word of the title. Default: the active ones (todo, in progress, in review, blocked).',
-                'schema' => ['type' => 'object', 'properties' => [
+                'inputSchema' => ['type' => 'object', 'properties' => [
                     'query' => ['type' => 'string', 'description' => 'Text to search (GitHub reference, title words). Optional.'],
                     'status' => ['type' => 'string', 'description' => 'Comma-separated: ' . implode(', ', self::STATUSES) . '. Default: active ones.'],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20],
@@ -66,22 +73,28 @@ class McpChatPaperclipTools
                 'name' => self::ISSUE,
                 'description' => 'Super admin only: one Paperclip issue in detail (status, agent, description) with its latest comments, '
                     . 'to tell him how the work is going.',
-                'schema' => ['type' => 'object', 'properties' => ['issue' => $issue], 'required' => ['issue'], 'additionalProperties' => false],
+                'inputSchema' => ['type' => 'object', 'properties' => ['issue' => $issue], 'required' => ['issue'], 'additionalProperties' => false],
             ],
             [
                 'name' => self::RUNS,
                 'description' => 'Super admin only: the latest runs of the Paperclip AI agents (agent, status, start/end, issue), '
                     . 'to tell him what the AI is executing now or what failed.',
-                'schema' => ['type' => 'object', 'properties' => [
+                'inputSchema' => ['type' => 'object', 'properties' => [
                     'failures_only' => ['type' => 'boolean', 'description' => 'Only the latest failures.'],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20],
                 ], 'additionalProperties' => false],
             ],
             [
+                'name' => self::AGENTS,
+                'description' => 'Super admin only: the Paperclip AI agents and their status (active, idle, running, paused, error), '
+                    . 'role and last heartbeat, to tell him which agents are working, paused or failing.',
+                'inputSchema' => ['type' => 'object', 'properties' => new \stdClass(), 'additionalProperties' => false],
+            ],
+            [
                 'name' => self::COMMENT,
                 'description' => 'Super admin only: write a comment on a Paperclip issue (e.g. an instruction to the agent). '
-                    . McpChatAdminTools::CONFIRM_RULE,
-                'schema' => ['type' => 'object', 'properties' => [
+                    . self::CONFIRM_RULE,
+                'inputSchema' => ['type' => 'object', 'properties' => [
                     'issue' => $issue,
                     'body' => ['type' => 'string'],
                     'confirm' => $confirm,
@@ -90,8 +103,8 @@ class McpChatPaperclipTools
             [
                 'name' => self::UPDATE,
                 'description' => 'Super admin only: change the status of a Paperclip issue (e.g. todo to put it back in the queue, '
-                    . 'cancelled), with an optional comment. ' . McpChatAdminTools::CONFIRM_RULE,
-                'schema' => ['type' => 'object', 'properties' => [
+                    . 'cancelled), with an optional comment. ' . self::CONFIRM_RULE,
+                'inputSchema' => ['type' => 'object', 'properties' => [
                     'issue' => $issue,
                     'status' => ['type' => 'string', 'enum' => self::STATUSES],
                     'comment' => ['type' => 'string'],
@@ -101,28 +114,62 @@ class McpChatPaperclipTools
             [
                 'name' => self::CREATE,
                 'description' => 'Super admin only: open an issue in Paperclip for the AI agents to work on. Answer with its identifier. '
-                    . McpChatAdminTools::CONFIRM_RULE,
-                'schema' => ['type' => 'object', 'properties' => [
+                    . self::CONFIRM_RULE,
+                'inputSchema' => ['type' => 'object', 'properties' => [
                     'title' => ['type' => 'string'],
                     'description' => ['type' => 'string', 'description' => 'What to do; include the GitHub reference (e.g. app-community#1785) when there is one.'],
                     'confirm' => $confirm,
                 ], 'required' => ['title', 'description', 'confirm'], 'additionalProperties' => false],
             ],
         ];
+
+        return $writeEnabled ? $tools : array_values(array_filter($tools, static fn (array $t) => !in_array($t['name'], self::WRITES, true)));
     }
 
-    /** @param array<string, mixed> $args */
-    public function execute(string $name, array $args, Task $conversation, People $admin): string
+    public function call(string $name, array $arguments, bool $writeEnabled): mixed
     {
+        if (!self::enabled()) {
+            throw new \InvalidArgumentException('Paperclip is not configured on this server.');
+        }
+        $admin = $this->roles->getCurrentPeople();
+        if (!$admin instanceof People || !$this->roles->isSuperAdmin($admin)) {
+            throw new \InvalidArgumentException('Only the platform super admin may use the Paperclip tools.');
+        }
+        if (in_array($name, self::WRITES, true) && !$writeEnabled) {
+            throw new \InvalidArgumentException('Write operations are disabled.');
+        }
+
         return match ($name) {
-            self::ISSUES => $this->issues($args),
-            self::ISSUE => $this->issue((string) ($args['issue'] ?? '')),
-            self::RUNS => $this->runs($args),
-            self::COMMENT => $this->comment($args, $conversation, $admin),
-            self::UPDATE => $this->update($args, $conversation, $admin),
-            self::CREATE => $this->create($args, $conversation, $admin),
-            default => throw new \InvalidArgumentException("Tool not available: {$name}"),
+            self::ISSUES => $this->issues($arguments),
+            self::ISSUE => $this->issue((string) ($arguments['issue'] ?? '')),
+            self::RUNS => $this->runs($arguments),
+            self::AGENTS => $this->agentList(),
+            self::COMMENT => $this->comment($arguments, $admin),
+            self::UPDATE => $this->update($arguments, $admin),
+            self::CREATE => $this->create($arguments, $admin),
+            default => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
+    }
+
+    private function superAdmin(): bool
+    {
+        $people = $this->roles->getCurrentPeople();
+
+        return $people instanceof People && $this->roles->isSuperAdmin($people);
+    }
+
+    private function agentList(): string
+    {
+        $rows = array_map(static fn (array $a) => array_filter([
+            'agent' => $a['name'] ?? $a['id'] ?? null,
+            'role' => $a['title'] ?? $a['role'] ?? null,
+            'status' => $a['status'] ?? null,
+            'last_heartbeat' => $a['lastHeartbeatAt'] ?? null,
+            'paused_at' => $a['pausedAt'] ?? null,
+            'pause_reason' => $a['pauseReason'] ?? null,
+        ], static fn ($v) => $v !== null && $v !== ''), self::items($this->get('/api/companies/' . $this->company() . '/agents')));
+
+        return $rows === [] ? 'No Paperclip agent found.' : (string) json_encode(['agents' => $rows], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /** @param array<string, mixed> $args */
@@ -187,7 +234,7 @@ class McpChatPaperclipTools
     }
 
     /** @param array<string, mixed> $args */
-    private function comment(array $args, Task $conversation, People $admin): string
+    private function comment(array $args, People $admin): string
     {
         $ref = self::ref((string) ($args['issue'] ?? ''));
         $body = trim((string) ($args['body'] ?? ''));
@@ -195,15 +242,15 @@ class McpChatPaperclipTools
             throw new \InvalidArgumentException('body is required.');
         }
         if (($args['confirm'] ?? false) !== true) {
-            return "NOT SENT. Confirm with the super admin first: comment on {$ref}. Then call again with confirm=true.";
+            return "NOT SENT. Confirm with the user first: comment on {$ref}. Then call again with confirm=true.";
         }
-        $this->send('POST', '/api/issues/' . rawurlencode($ref) . '/comments', ['body' => $body . self::signature($admin, $conversation)]);
+        $this->send('POST', '/api/issues/' . rawurlencode($ref) . '/comments', ['body' => $body . self::signature($admin)]);
 
         return "OK: comment added to {$ref}.";
     }
 
     /** @param array<string, mixed> $args */
-    private function update(array $args, Task $conversation, People $admin): string
+    private function update(array $args, People $admin): string
     {
         $ref = self::ref((string) ($args['issue'] ?? ''));
         $status = (string) ($args['status'] ?? '');
@@ -211,18 +258,18 @@ class McpChatPaperclipTools
             throw new \InvalidArgumentException('status must be one of: ' . implode(', ', self::STATUSES));
         }
         if (($args['confirm'] ?? false) !== true) {
-            return "NOT CHANGED. Confirm with the super admin first: {$ref} -> {$status}. Then call again with confirm=true.";
+            return "NOT CHANGED. Confirm with the user first: {$ref} -> {$status}. Then call again with confirm=true.";
         }
         $payload = ['status' => $status];
         $comment = trim((string) ($args['comment'] ?? ''));
-        $payload['comment'] = ($comment !== '' ? $comment : "Status alterado para {$status}.") . self::signature($admin, $conversation);
+        $payload['comment'] = ($comment !== '' ? $comment : "Status alterado para {$status}.") . self::signature($admin);
         $this->send('PATCH', '/api/issues/' . rawurlencode($ref), $payload);
 
         return "OK: {$ref} is now {$status}.";
     }
 
     /** @param array<string, mixed> $args */
-    private function create(array $args, Task $conversation, People $admin): string
+    private function create(array $args, People $admin): string
     {
         $title = trim((string) ($args['title'] ?? ''));
         $description = trim((string) ($args['description'] ?? ''));
@@ -230,11 +277,11 @@ class McpChatPaperclipTools
             throw new \InvalidArgumentException('title and description are required.');
         }
         if (($args['confirm'] ?? false) !== true) {
-            return "NOT CREATED. Confirm with the super admin first: \"{$title}\". Then call again with confirm=true.";
+            return "NOT CREATED. Confirm with the user first: \"{$title}\". Then call again with confirm=true.";
         }
         $issue = $this->send('POST', '/api/companies/' . $this->company() . '/issues', [
             'title' => mb_substr($title, 0, 200),
-            'description' => $description . self::signature($admin, $conversation),
+            'description' => $description . self::signature($admin),
             'status' => 'todo',
         ]);
 
@@ -345,9 +392,9 @@ class McpChatPaperclipTools
         return max(1, min(20, (int) ($args['limit'] ?? 10)));
     }
 
-    private static function signature(People $admin, Task $conversation): string
+    private static function signature(People $admin): string
     {
-        return sprintf("\n\n— %s pelo WhatsApp (ControleOnline, conversa #%d)", $admin->getName(), $conversation->getId());
+        return sprintf("\n\n— %s pelo MCP da Controle Online", $admin->getName());
     }
 
     private static function url(string $path): string
@@ -375,8 +422,9 @@ class McpChatPaperclipTools
         }
         try {
             $response = (new Client())->request($method, rtrim(self::env('PAPERCLIP_URL'), '/') . $path, $options);
-        } catch (GuzzleException $e) {
-            return ['status' => 0, 'body' => ['error' => $e->getMessage()]];
+        } catch (GuzzleException) {
+            // The exception message may carry the request (and its headers): never pass it on.
+            return ['status' => 0, 'body' => ['error' => 'Paperclip unreachable']];
         }
 
         return ['status' => $response->getStatusCode(), 'body' => json_decode((string) $response->getBody(), true)];
