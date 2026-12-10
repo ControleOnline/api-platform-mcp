@@ -28,6 +28,7 @@ class McpServerService
         private readonly ?McpCompanyScopeProviderInterface $companyScopeProvider = null,
         private readonly ?McpBusinessTools $businessTools = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?McpWikiTools $wikiTools = null,
         /** @var iterable<McpToolProviderInterface> */
         #[AutowireIterator('controleonline.mcp_tool_provider')]
         private readonly iterable $toolProviders = [],
@@ -160,6 +161,13 @@ class McpServerService
                 ...($this->businessTools?->canMarketing()
                     ? McpBusinessTools::marketingDefinitions(!$this->isReadOnly())
                     : []),
+                ...($this->businessTools?->canAmazon()
+                    ? McpBusinessTools::amazonDefinitions(!$this->isReadOnly())
+                    : []),
+                ...($this->businessTools?->canShopee()
+                    ? McpBusinessTools::shopeeDefinitions(!$this->isReadOnly())
+                    : []),
+                ...($this->canUseWiki() ? McpWikiTools::definitions(!$this->isReadOnly()) : []),
                 ...$this->providedDefinitions(),
                 [
                     'name' => 'list_capabilities',
@@ -187,7 +195,8 @@ class McpServerService
             throw new \InvalidArgumentException('Tool name is required');
         }
 
-        if (in_array($name, ['write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post', 'mercadolivre_import_products'], true) && $this->isReadOnly()) {
+        $writeTools = ['write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post', 'mercadolivre_import_products', ...McpBusinessTools::AMAZON_WRITE_TOOLS, ...McpBusinessTools::SHOPEE_WRITE_TOOLS];
+        if (in_array($name, $writeTools, true) && $this->isReadOnly()) {
             throw new \InvalidArgumentException('Write operations are disabled');
         }
 
@@ -210,6 +219,16 @@ class McpServerService
             ];
         }
 
+        if (in_array($name, McpWikiTools::NAMES, true)) {
+            // Wiki gateway (app-community#1805): super admin only; writes follow the MCP write policy.
+            if (!$this->canUseWiki()) {
+                throw new \InvalidArgumentException("Unknown tool: {$name}");
+            }
+            if (in_array($name, McpWikiTools::WRITE_NAMES, true) && $this->isReadOnly()) {
+                throw new \InvalidArgumentException('Write operations are disabled');
+            }
+        }
+
         $content = match ($name) {
             'health_check' => [
                 'status' => 'ok',
@@ -227,7 +246,12 @@ class McpServerService
             'mercadolivre_get_order', 'mercadolivre_import_products' => $this->businessTools?->call((string) $name, $arguments)
                 ?? throw new \RuntimeException('Business data tools are not configured'),
             'list_capabilities' => $this->discovery(),
-            default => throw new \InvalidArgumentException("Unknown tool: {$name}"),
+            McpWikiTools::SEARCH, McpWikiTools::GET, McpWikiTools::LIST, McpWikiTools::EDIT
+                => $this->wikiTools?->call((string) $name, $arguments) ?? throw new \RuntimeException('Wiki tools are not configured'),
+            default => (in_array($name, McpBusinessTools::amazonToolNames(), true) && $this->businessTools?->canAmazon())
+                || (in_array($name, McpBusinessTools::shopeeToolNames(), true) && $this->businessTools?->canShopee())
+                ? $this->businessTools->call((string) $name, $arguments)
+                : throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
 
         return [
@@ -301,6 +325,18 @@ class McpServerService
     private function isReadOnly(): bool
     {
         return $this->readOnly || !$this->businessTools?->canWrite();
+    }
+
+    /**
+     * The wiki gateway is offered only when configured on the server and to the platform super admin
+     * (app-community#1805); other users do not even see the tools.
+     */
+    private function canUseWiki(): bool
+    {
+        return $this->wikiTools !== null
+            && McpWikiTools::enabled()
+            && $this->companyScopeProvider instanceof McpPlatformAdminAwareInterface
+            && $this->companyScopeProvider->isUnrestricted();
     }
 
     /**

@@ -36,7 +36,7 @@ final class McpToolProviderTest extends TestCase
 
     public function testProviderToolsAreListedAndCalled(): void
     {
-        $server = new McpServerService(false, null, null, null, [$this->provider()]);
+        $server = new McpServerService(false, toolProviders: [$this->provider()]);
         $names = array_column($server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['result']['tools'], 'name');
         $this->assertContains('demo_read', $names);
         $this->assertContains('demo_write', $names);
@@ -48,7 +48,7 @@ final class McpToolProviderTest extends TestCase
 
     public function testReadOnlyServerHidesWriteToolsAndProviderErrorsAreToolErrors(): void
     {
-        $server = new McpServerService(true, null, null, null, [$this->provider()]);
+        $server = new McpServerService(true, toolProviders: [$this->provider()]);
         $names = array_column($server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['result']['tools'], 'name');
         $this->assertNotContains('demo_write', $names);
 
