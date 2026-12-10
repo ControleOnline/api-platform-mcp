@@ -11,7 +11,15 @@ use ControleOnline\Entity\TaskInteration;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Tools exposed to the LLM per channel.
+ * MCP client of the attendance AI: the tools exposed to the LLM per channel.
+ *
+ * RULE (app-community#1878): the AI accesses ONLY the MCP. Every new capability becomes an MCP tool (an
+ * McpToolProviderInterface in the package that owns it) and reaches the AI through tools/list + tools/call below,
+ * run as the user of the conversation, so the MCP applies his role. It is forbidden to give the AI direct access to
+ * services, repositories, the database, HTTP clients or tokens (GitHub, Paperclip, Jira, n8n...). The conversation
+ * tools still run here (classify_task, handoff_to_human, resolve_ticket, register_contact, requests, knowledge) only
+ * act on the conversation being answered and are being moved to the MCP too: never add a new one here.
+ *
  *
  * - web (internal /ai chat of an employee): read-only MCP business tools, run as that employee.
  * - both channels, knowledge base (app-community#1805): knowledge_search / knowledge_get over the documentation sources
@@ -50,7 +58,6 @@ class McpChatToolbox
         private readonly ?McpChatTickets $tickets = null,
         private readonly ?\ControleOnline\Service\TicketRulesService $ticketRules = null,
         private readonly ?McpChatContact $contact = null,
-        private readonly ?McpChatAdminTools $adminTools = null,
         private readonly ?McpChatRequestTools $requestTools = null,
         private readonly ?McpKnowledgeBase $knowledge = null,
     ) {
@@ -79,12 +86,12 @@ class McpChatToolbox
                 if (!$superAdmin && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified') {
                     $tools[] = $this->registerDefinition();
                 }
-                if ($this->contact->dataUser($task) !== null) {
+                // Super admin: every MCP tool his role allows (clients, tickets, GitHub, Paperclip...: app-community#1878);
+                // other identified contacts: the read-only data tools. Always through the MCP, as the contact's own user.
+                if ($superAdmin) {
+                    array_push($tools, ...$this->mcpTools());
+                } elseif ($this->contact->dataUser($task) !== null) {
                     array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
-                }
-                // Super admin: tickets on behalf of clients and GitHub tasks (app-community#1779 / #1780).
-                if ($this->adminTools !== null && $superAdmin) {
-                    array_push($tools, ...$this->adminTools->definitions(McpChatAdminTools::githubEnabled(), $task->getProvider()));
                 }
             }
 
@@ -115,12 +122,17 @@ class McpChatToolbox
             if ($name === '' || in_array($name, self::BLOCKED_TOOLS, true) || ($only !== null && !in_array($name, $only, true))) {
                 continue;
             }
+            $schema = is_array($tool['inputSchema'] ?? null)
+                ? $tool['inputSchema']
+                : ['type' => 'object', 'properties' => new \stdClass()];
+            // The conversation is filled by this client (executor), never chosen by the model.
+            if (is_array($schema['properties'] ?? null)) {
+                unset($schema['properties'][McpChatAdminTools::CONVERSATION_ARG]);
+            }
             $tools[] = [
                 'name' => $name,
                 'description' => (string) ($tool['description'] ?? $name),
-                'schema' => is_array($tool['inputSchema'] ?? null)
-                    ? $tool['inputSchema']
-                    : ['type' => 'object', 'properties' => new \stdClass()],
+                'schema' => $schema,
             ];
         }
 
@@ -147,8 +159,10 @@ class McpChatToolbox
                         && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified' => $this->registerContact($task, $company, $args),
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
                     in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
-                    in_array($name, McpChatAdminTools::NAMES, true) && $this->adminTools !== null && ($admin = $this->contact?->superAdmin($task)) !== null
-                        => $this->adminTools->execute($name, $args, $task, $company, $admin),
+                    // Super admin: any tool the MCP lists for him; the MCP checks his role again on the call.
+                    $this->contact?->superAdmin($task) !== null && in_array($name, array_column($this->mcpTools(), 'name'), true)
+                        => $this->callMcp($name, $name === McpChatAdminTools::CREATE_TICKET && $task->getId()
+                            ? [McpChatAdminTools::CONVERSATION_ARG => (int) $task->getId()] + $args : $args),
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
                 };
             }

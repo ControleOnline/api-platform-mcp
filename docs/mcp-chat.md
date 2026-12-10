@@ -6,9 +6,36 @@ Issue: ControleOnline/api-platform-mcp#82 · Parent: ControleOnline/app-communit
 | --- | --- |
 | `McpChatService` | Orquestra: `POST /mcp/chat` grava a pergunta e enfileira `McpChat`; o worker roda a IA, grava a resposta e emite websocket |
 | `McpChatLlmClient` | Loop de tool-use (OpenAI-compatible/Grok, Anthropic Messages, Gemini), até 8 rodadas |
-| `McpChatToolbox` | Tools por canal: **web** = tools MCP somente leitura executadas como o usuário que perguntou; **whatsapp** = apenas `handoff_to_human` |
+| `McpChatToolbox` | Cliente MCP da IA: tools por canal, sempre via MCP e como o usuário da conversa (ver a regra abaixo) |
 | `McpChatPrompts` | Prompts por modo e histórico (mensagens de funcionários rotuladas `[Interno]`) |
 | `McpChatProviderConfig` | Config `ai-providers` da empresa (chaves mascaradas para a UI) |
+
+## Regra: IA só acessa o MCP
+
+Issue: ControleOnline/app-community#1878.
+
+**A IA (atendimento WhatsApp/e-mail, chat /ai e qualquer IA externa) só acessa o MCP, nada por dentro do sistema.**
+Toda capacidade nova vira tool no MCP. É proibido dar à IA acesso direto a serviços, repositórios, banco, clients HTTP ou tokens (GitHub, Paperclip, Jira, n8n...).
+
+**Por quê:** um só ponto de entrada aplica o papel do usuário em toda chamada, mantém as credenciais no servidor (a IA nunca as vê), dá o mesmo conjunto de tools às IAs internas e externas (Claude, ChatGPT) e deixa auditável o que a IA pode fazer.
+
+**Como funciona:** `McpChatToolbox` é o cliente MCP da IA. Ele lista (`tools/list`) e chama (`tools/call`) o `McpServerService` rodando como o usuário da conversa (o próprio contato, em canal verificado), e o MCP decide pelo papel dele. O super admin recebe tudo o que o MCP lhe oferece; os outros contatos, só as tools de leitura de dados.
+
+| Tools MCP | Classe | Papel |
+| --- | --- | --- |
+| `list_my_companies`, `list_query_datasets`, `query_business_data` | `McpServerService` / `McpBusinessTools` | usuário autenticado (escopo das empresas dele) |
+| `find_client`, `create_ticket_for_client` | `McpChatAdminTools` | super admin |
+| `github_issues`, `github_issue`, `github_pull_requests`, `github_create_issue`, `github_comment_issue`, `ticket_manager_create_task` | `McpGithubTools` | super admin (token `GITHUB_ISSUES_TOKEN` só no servidor) |
+| `paperclip_issues`, `paperclip_issue`, `paperclip_runs`, `paperclip_agents`, `paperclip_comment`, `paperclip_update_issue`, `paperclip_create_issue` | `McpPaperclipTools` | super admin (`PAPERCLIP_URL`/`PAPERCLIP_API_KEY` só no servidor) |
+
+Tools de escrita seguem a política de escrita do MCP e pedem `confirm=true`.
+
+**Como adicionar uma tool nova:**
+1. No pacote dono do assunto, crie uma classe que implemente `ControleOnline\Service\McpToolProviderInterface` (autoconfigure a registra no MCP).
+2. Em `definitions($writeEnabled)`, devolva só as tools que o usuário atual pode usar (cheque o papel com `PeopleRoleService`) e esconda as de escrita quando `$writeEnabled` for falso.
+3. Em `call()`, cheque o papel de novo e lance `InvalidArgumentException` com mensagem para o chamador quando não puder.
+4. Credenciais em variáveis de ambiente ou configs privadas do servidor; nunca no resultado da tool. HTTP só com `GuzzleHttp\Client`.
+5. Não mexa no `McpChatToolbox`: a IA recebe a tool pelo MCP. As tools de conversa que ainda rodam nele (`classify_task`, `handoff_to_human`, `resolve_ticket`, `register_contact`, pedidos e base de conhecimento) estão sendo levadas ao MCP; não crie outras ali.
 
 ## Modos
 
