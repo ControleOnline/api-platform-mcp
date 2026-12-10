@@ -150,7 +150,8 @@ class McpServerService
                         'additionalProperties' => false,
                     ],
                 ],
-                ...McpBusinessTools::definitions(!$this->isReadOnly()),
+                // Business data tools only where the app wires McpBusinessTools (a monitor-only app passes null).
+                ...($this->businessTools !== null ? McpBusinessTools::definitions(!$this->isReadOnly()) : []),
                 ...($this->businessTools?->canLinkedIn()
                     ? McpBusinessTools::linkedInDefinitions(!$this->isReadOnly())
                     : []),
