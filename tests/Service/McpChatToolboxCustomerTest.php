@@ -65,7 +65,7 @@ final class McpChatToolboxCustomerTest extends TestCase
         $contact->method('dataUser')->willReturn($dataUser);
         $em = $this->createStub(EntityManagerInterface::class);
 
-        return new McpChatToolbox($em, $server, $this->createStub(StatusService::class), null, null, $contact);
+        return ConversationMcp::toolbox($server, fn ($mcp, $scope) => new McpChatToolbox($em, $mcp, $this->createStub(StatusService::class), null, null, $contact, scope: $scope));
     }
 
     private function task(): Task

@@ -127,4 +127,40 @@ Olá"));
 
         self::assertSame('[Interno] Inicie o atendimento.', $history[0]['content']);
     }
+
+    /** #171: a company is never used as the customer's name; fixed rules ask for a real answer in pt-BR. */
+    public function testCustomerPromptNeverGreetsTheCompanyAndKeepsTheFixedRules(): void
+    {
+        $company = $this->people(1, 'Controle Online');
+        $client = $this->createStub(People::class);
+        $client->method('getId')->willReturn(2);
+        $client->method('getName')->willReturn('Controle Online');
+        $client->method('getPeopleType')->willReturn('J');
+        $task = $this->createStub(Task::class);
+        $task->method('getClient')->willReturn($client);
+        $task->method('getType')->willReturn('support');
+        $task->method('getName')->willReturn('Dúvida');
+
+        $prompt = (new McpChatPrompts())->system(McpChatToolbox::CHANNEL_CUSTOMER, 'customer', $company, $task, '');
+
+        self::assertStringContainsString('cliente (nome ainda não informado)', $prompt);
+        self::assertStringContainsString(McpChatPrompts::CUSTOMER_RULES, $prompt);
+        self::assertStringContainsString('nunca responda só', $prompt);
+        self::assertStringContainsString('português do Brasil', $prompt);
+    }
+
+    public function testCustomerIsGreetedByTheFirstName(): void
+    {
+        $client = $this->createStub(People::class);
+        $client->method('getName')->willReturn('Maria  Souza');
+        $client->method('getPeopleType')->willReturn('F');
+        $task = $this->createStub(Task::class);
+        $task->method('getClient')->willReturn($client);
+        $task->method('getType')->willReturn('support');
+
+        $prompt = (new McpChatPrompts())->system(McpChatToolbox::CHANNEL_CUSTOMER, 'customer', $this->people(1, 'X'), $task, '');
+
+        self::assertStringContainsString('cliente Maria.', $prompt);
+        self::assertSame('', McpChatPrompts::firstName('  '));
+    }
 }

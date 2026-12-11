@@ -32,7 +32,11 @@ class McpChatPrompts
         if ($channel === McpChatToolbox::CHANNEL_WEB) {
             $base = McpChatInstructions::fill($texts['web'], ['empresa' => $companyLabel]);
         } else {
-            $client = trim((string) $task->getClient()?->getName());
+            // A company (PJ) is never greeted as if it were the person writing ("Olá, Controle!", #171).
+            $clientPeople = $task->getClient();
+            $client = $clientPeople !== null && strtoupper((string) $clientPeople->getPeopleType()) === 'J'
+                ? ''
+                : self::firstName((string) $clientPeople?->getName());
             $base = McpChatInstructions::fill($texts['customer'], [
                 'empresa' => $companyLabel,
                 'nome_ia' => trim($aiName) !== '' ? trim($aiName) : 'o assistente virtual',
@@ -52,6 +56,8 @@ class McpChatPrompts
             if ($trigger === 'assign') {
                 $base .= "\n" . $texts['assign'];
             }
+            // Fixed rules, not editable per company: they fix answers seen in production (#171).
+            $base .= "\n" . self::CUSTOMER_RULES;
         }
 
         // Models do not know today's date; without it "this month" resolves to their training cutoff.
@@ -60,6 +66,19 @@ class McpChatPrompts
             . 'Resolva datas relativas ("este mês", "ontem") a partir dela.';
 
         return trim($custom) !== '' ? $base . "\n\nInstruções da empresa:\n" . trim($custom) : $base;
+    }
+
+    public const CUSTOMER_RULES = 'Regras fixas: responda já nesta mensagem à pergunta ou ao pedido do cliente; nunca responda só '
+        . 'com uma saudação ("Olá! Como posso ajudar?") quando ele já disse o que quer. Escreva só em português do Brasil, '
+        . 'sem palavras ou frases em inglês, a menos que o cliente escreva inteiro em outro idioma. Cumprimente pelo primeiro '
+        . 'nome da pessoa; se ele não for conhecido, cumprimente sem nome e nunca use o nome da empresa como nome do cliente.';
+
+    /** First name of a person ("Maria Souza" → "Maria"); empty when unknown. */
+    public static function firstName(string $name): string
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
+
+        return $name === '' ? '' : explode(' ', $name)[0];
     }
 
     /**

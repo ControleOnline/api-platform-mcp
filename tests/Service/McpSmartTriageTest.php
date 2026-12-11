@@ -70,7 +70,7 @@ final class McpSmartTriageTest extends TestCase
         $task->method('getType')->willReturn('support');
         $task->expects(self::once())->method('setTaskStatus')->with($closed);
 
-        $answer = (new McpChatToolbox($em, $this->createStub(McpServerService::class), $statuses))
+        $answer = ConversationMcp::toolbox(null, fn ($mcp, $scope) => new McpChatToolbox($em, $mcp, $statuses, scope: $scope))
             ->executor(McpChatToolbox::CHANNEL_CUSTOMER, $task, $this->createStub(People::class))(McpChatToolbox::RESOLVE_TOOL, ['reason' => 'Enviado o artigo da wiki']);
 
         self::assertStringStartsWith('OK: request closed', $answer);
@@ -82,7 +82,7 @@ final class McpSmartTriageTest extends TestCase
         $task->method('getType')->willReturn('relationship');
 
         $this->expectException(\InvalidArgumentException::class);
-        (new McpChatToolbox($this->createStub(EntityManagerInterface::class), $this->createStub(McpServerService::class), $this->createStub(StatusService::class)))
+        ConversationMcp::toolbox(null, fn ($mcp, $scope) => new McpChatToolbox($this->createStub(EntityManagerInterface::class), $mcp, $this->createStub(StatusService::class), scope: $scope))
             ->executor(McpChatToolbox::CHANNEL_CUSTOMER, $task, $this->createStub(People::class))(McpChatToolbox::RESOLVE_TOOL, ['reason' => 'x']);
     }
 
@@ -91,7 +91,7 @@ final class McpSmartTriageTest extends TestCase
     {
         $task = $this->createStub(Task::class);
         $task->method('getType')->willReturn($type);
-        $toolbox = new McpChatToolbox($this->createStub(EntityManagerInterface::class), $this->createStub(McpServerService::class), $this->createStub(StatusService::class));
+        $toolbox = ConversationMcp::toolbox(null, fn ($mcp, $scope) => new McpChatToolbox($this->createStub(EntityManagerInterface::class), $mcp, $this->createStub(StatusService::class), scope: $scope));
 
         return array_column($toolbox->definitions(McpChatToolbox::CHANNEL_CUSTOMER, $task), 'name');
     }

@@ -17,8 +17,10 @@ use Doctrine\ORM\EntityManagerInterface;
  * McpToolProviderInterface in the package that owns it) and reaches the AI through tools/list + tools/call below,
  * run as the user of the conversation, so the MCP applies his role. It is forbidden to give the AI direct access to
  * services, repositories, the database, HTTP clients or tokens (GitHub, Paperclip, Jira, n8n...). The conversation
- * tools still run here (classify_task, handoff_to_human, resolve_ticket, register_contact, requests, knowledge) only
- * act on the conversation being answered and are being moved to the MCP too: never add a new one here.
+ * tools (classify_task, handoff_to_human, resolve_ticket, register_contact, requests, knowledge) are MCP tools too
+ * (McpConversationTools, api-platform-mcp#195): listed and called through the MCP while this client keeps the
+ * conversation open (McpConversationScope); this class only holds their rules (conversationDefinitions /
+ * runConversationTool), never call them directly from the LLM loop.
  *
  *
  * - web (internal /ai chat of an employee): read-only MCP business tools, run as that employee.
@@ -56,11 +58,63 @@ class McpChatToolbox
         private readonly ?McpChatContact $contact = null,
         private readonly ?McpChatRequestTools $requestTools = null,
         private readonly ?McpKnowledgeBase $knowledge = null,
+        private readonly ?McpConversationScope $scope = null,
     ) {
     }
 
-    /** @return list<array{name: string, description: string, schema: array<string, mixed>}> */
+    /** Conversation tools (McpConversationTools) of this channel / task. */
+    private const CONVERSATION_TOOLS = [
+        'handoff_to_human', 'classify_task', self::RESOLVE_TOOL, McpChatContact::REGISTER_TOOL,
+        ...McpChatRequestTools::NAMES, ...McpKnowledgeBase::NAMES,
+    ];
+
+    /**
+     * Tools offered to the LLM: all of them come from the MCP (tools/list), the conversation ones while this
+     * client keeps the conversation open.
+     *
+     * @return list<array{name: string, description: string, schema: array<string, mixed>}>
+     */
     public function definitions(string $channel, ?Task $task = null): array
+    {
+        $conversation = array_column($this->conversationDefinitions($channel, $task), 'name');
+        $listed = $task !== null && $conversation !== [] ? $this->conversationMcpTools($channel, $task, $conversation) : [];
+
+        if ($channel === self::CHANNEL_CUSTOMER) {
+            $tools = $listed;
+            if ($this->contact !== null && $task !== null) {
+                // Super admin: every MCP tool his role allows (clients, tickets, GitHub, Paperclip...: app-community#1878);
+                // other identified contacts: the read-only data tools. Always through the MCP, as the contact's own user.
+                if ($this->contact->superAdmin($task) !== null) {
+                    array_push($tools, ...$this->mcpTools(null, $conversation));
+                } elseif ($this->contact->dataUser($task) !== null) {
+                    array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
+                }
+            }
+
+            return $tools;
+        }
+
+        $tools = $this->mcpTools(null, $conversation);
+        $byName = array_column($listed, null, 'name');
+        // Knowledge first, the escalation last (same order as before the move to the MCP).
+        foreach (McpKnowledgeBase::NAMES as $name) {
+            if (isset($byName[$name])) {
+                $tools[] = $byName[$name];
+            }
+        }
+        if (isset($byName['handoff_to_human'])) {
+            $tools[] = $byName['handoff_to_human'];
+        }
+
+        return $tools;
+    }
+
+    /**
+     * Rules of the conversation tools served by McpConversationTools: which ones this conversation has.
+     *
+     * @return list<array{name: string, description: string, schema: array<string, mixed>}>
+     */
+    public function conversationDefinitions(string $channel, ?Task $task = null): array
     {
         if ($channel === self::CHANNEL_CUSTOMER) {
             // The super admin talks to the AI itself: no handoff to humans (app-community#1789).
@@ -76,25 +130,17 @@ class McpChatToolbox
             if ($this->knowledgeCompany($task) !== null) {
                 array_push($tools, ...McpKnowledgeBase::definitions());
             }
-            if ($this->contact !== null && $task !== null) {
-                // Pre-registration only for contacts still being identified: never on an identified contact
-                // nor on the super admin, whose messages may quote third parties (app-community#1797).
-                if (!$superAdmin && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified') {
-                    $tools[] = $this->registerDefinition();
-                }
-                // Super admin: every MCP tool his role allows (clients, tickets, GitHub, Paperclip...: app-community#1878);
-                // other identified contacts: the read-only data tools. Always through the MCP, as the contact's own user.
-                if ($superAdmin) {
-                    array_push($tools, ...$this->mcpTools());
-                } elseif ($this->contact->dataUser($task) !== null) {
-                    array_push($tools, ...$this->mcpTools(McpChatContact::DATA_TOOLS));
-                }
+            // Pre-registration only for contacts still being identified: never on an identified contact
+            // nor on the super admin, whose messages may quote third parties (app-community#1797).
+            if ($this->contact !== null && $task !== null && !$superAdmin
+                && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified') {
+                $tools[] = $this->registerDefinition();
             }
 
             return $tools;
         }
 
-        $tools = $this->mcpTools();
+        $tools = [];
         if ($this->knowledge?->hasSources($task?->getProvider()) === true) {
             array_push($tools, ...McpKnowledgeBase::definitions());
         }
@@ -106,16 +152,50 @@ class McpChatToolbox
     }
 
     /**
+     * The conversation tools as the MCP lists them, in the order of conversationDefinitions.
+     *
+     * @param list<string> $names
+     * @return list<array{name: string, description: string, schema: array<string, mixed>}>
+     */
+    private function conversationMcpTools(string $channel, Task $task, array $names): array
+    {
+        if ($this->scope === null) {
+            return [];
+        }
+        $listed = array_column(
+            $this->scope->within($channel, $task, $this->companyOf($task), fn () => $this->mcpTools($names)),
+            null,
+            'name',
+        );
+        $tools = [];
+        foreach ($names as $name) {
+            if (isset($listed[$name])) {
+                $tools[] = $listed[$name];
+            }
+        }
+
+        return $tools;
+    }
+
+    private function companyOf(Task $task): People
+    {
+        $provider = $task->getProvider();
+
+        return $provider instanceof People ? $provider : new People();
+    }
+
+    /**
      * @param list<string>|null $only allow-list (customer channel); null = every non-blocked tool
      * @return list<array{name: string, description: string, schema: array<string, mixed>}>
      */
-    private function mcpTools(?array $only = null): array
+    private function mcpTools(?array $only = null, array $except = []): array
     {
         $listed = $this->mcpServer->handle(['jsonrpc' => '2.0', 'id' => 'tools', 'method' => 'tools/list']);
         $tools = [];
         foreach ((array) ($listed['result']['tools'] ?? []) as $tool) {
             $name = (string) ($tool['name'] ?? '');
-            if ($name === '' || in_array($name, self::BLOCKED_TOOLS, true) || ($only !== null && !in_array($name, $only, true))) {
+            if ($name === '' || in_array($name, self::BLOCKED_TOOLS, true) || in_array($name, $except, true)
+                || ($only !== null && !in_array($name, $only, true))) {
                 continue;
             }
             $schema = is_array($tool['inputSchema'] ?? null)
@@ -139,20 +219,23 @@ class McpChatToolbox
     public function executor(string $channel, Task $task, People $company): callable
     {
         return function (string $name, array $args) use ($channel, $task, $company): string {
+            // Conversation tools: through the MCP, with this conversation open (api-platform-mcp#195).
+            if (in_array($name, self::CONVERSATION_TOOLS, true)) {
+                if ($channel === self::CHANNEL_CUSTOMER && $name === 'handoff_to_human' && $this->contact?->superAdmin($task) !== null) {
+                    return 'NOT DONE: you are talking to the super admin; keep the conversation with him (no handoff).';
+                }
+                if ($this->scope === null
+                    || !in_array($name, array_column($this->conversationDefinitions($channel, $task), 'name'), true)) {
+                    throw new \InvalidArgumentException("Tool not available: {$name}");
+                }
+
+                return $this->scope->within($channel, $task, $company, fn () => $this->callMcp(
+                    $name,
+                    [McpChatAdminTools::CONVERSATION_ARG => (int) $task->getId()] + $args,
+                ));
+            }
             if ($channel === self::CHANNEL_CUSTOMER) {
                 return match (true) {
-                    $name === 'handoff_to_human' && $this->contact?->superAdmin($task) !== null
-                        => 'NOT DONE: you are talking to the super admin; keep the conversation with him (no handoff).',
-                    $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
-                    $name === 'classify_task' => $this->classify($task, $args),
-                    $name === self::RESOLVE_TOOL && in_array($task->getType(), self::RESOLVABLE_TYPES, true)
-                        => $this->resolve($task, $company, $args),
-                    in_array($name, McpKnowledgeBase::NAMES, true) && ($owner = $this->knowledgeCompany($task)) !== null
-                        => $this->knowledge->execute($owner, $name, $args),
-                    in_array($name, McpChatRequestTools::NAMES, true) && $this->requestTools !== null => $this->requestTools->execute($name, $args, $task, $company),
-                    $name === McpChatContact::REGISTER_TOOL && $this->contact !== null
-                        && $this->contact->superAdmin($task) === null
-                        && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified' => $this->registerContact($task, $company, $args),
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
                     in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
                     // Super admin: any tool the MCP lists for him; the MCP checks his role again on the call.
@@ -162,18 +245,45 @@ class McpChatToolbox
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
                 };
             }
-            if (in_array($name, McpKnowledgeBase::NAMES, true) && $this->knowledge?->hasSources($company) === true) {
-                return $this->knowledge->execute($company, $name, $args);
-            }
-            if ($name === 'handoff_to_human' && $this->tickets !== null) {
-                return $this->tickets->escalate($task, $company, (string) ($args['type'] ?? ''), (string) ($args['summary'] ?? ''));
-            }
             if (in_array($name, self::BLOCKED_TOOLS, true)) {
                 throw new \InvalidArgumentException("Tool not available in chat: {$name}");
             }
 
             return $this->callMcp($name, $args);
         };
+    }
+
+    /**
+     * Runs a conversation tool for McpConversationTools (called by the MCP server, never by the LLM loop).
+     *
+     * @param array<string, mixed> $args
+     */
+    public function runConversationTool(string $channel, string $name, array $args, Task $task, People $company): string
+    {
+        if (!in_array($name, array_column($this->conversationDefinitions($channel, $task), 'name'), true)) {
+            throw new \InvalidArgumentException("Tool not available: {$name}");
+        }
+        if ($channel === self::CHANNEL_CUSTOMER) {
+            return match (true) {
+                $name === 'handoff_to_human' => $this->handoff($task, $company, $args),
+                $name === 'classify_task' => $this->classify($task, $args),
+                $name === self::RESOLVE_TOOL => $this->resolve($task, $company, $args),
+                in_array($name, McpKnowledgeBase::NAMES, true) && ($owner = $this->knowledgeCompany($task)) !== null
+                    => $this->knowledge->execute($owner, $name, $args),
+                in_array($name, McpChatRequestTools::NAMES, true) && $this->requestTools !== null
+                    => $this->requestTools->execute($name, $args, $task, $company),
+                $name === McpChatContact::REGISTER_TOOL && $this->contact !== null => $this->registerContact($task, $company, $args),
+                default => throw new \InvalidArgumentException("Tool not available: {$name}"),
+            };
+        }
+        if (in_array($name, McpKnowledgeBase::NAMES, true) && $this->knowledge?->hasSources($company) === true) {
+            return $this->knowledge->execute($company, $name, $args);
+        }
+        if ($name === 'handoff_to_human' && $this->tickets !== null) {
+            return $this->tickets->escalate($task, $company, (string) ($args['type'] ?? ''), (string) ($args['summary'] ?? ''));
+        }
+
+        throw new \InvalidArgumentException("Tool not available: {$name}");
     }
 
     /** Company whose knowledge base the customer conversation uses (the provider of the request), if it has sources. */
