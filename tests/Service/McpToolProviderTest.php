@@ -66,4 +66,25 @@ final class McpToolProviderTest extends TestCase
         $names = array_column($server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['result']['tools'], 'name');
         $this->assertSame(['list_my_companies', 'health_check', 'demo_read', 'list_capabilities'], $names);
     }
+
+    /** api-platform-mcp#194: text returned by a provider (Paperclip) is not JSON-encoded a second time. */
+    public function testTextResultIsNotEncodedTwice(): void
+    {
+        $text = new class implements McpToolProviderInterface {
+            public function definitions(bool $writeEnabled): array
+            {
+                return [['name' => 'demo_text', 'description' => 'Text', 'inputSchema' => ['type' => 'object']]];
+            }
+
+            public function call(string $name, array $arguments, bool $writeEnabled): mixed
+            {
+                return '{"issues":[{"id":"CON-1"}]}';
+            }
+        };
+        $server = new McpServerService(true, null, null, null, [$text]);
+        $result = $server->handle(['jsonrpc' => '2.0', 'id' => 4, 'method' => 'tools/call', 'params' => ['name' => 'demo_text', 'arguments' => []]])['result'];
+
+        $this->assertSame('{"issues":[{"id":"CON-1"}]}', $result['content'][0]['text']);
+        $this->assertSame([['id' => 'CON-1']], json_decode($result['content'][0]['text'], true)['issues']);
+    }
 }

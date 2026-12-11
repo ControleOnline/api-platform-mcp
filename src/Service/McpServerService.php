@@ -213,7 +213,11 @@ class McpServerService
                 'content' => [
                     [
                         'type' => 'text',
-                        'text' => json_encode($content, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                        // A provider that already returns text (Paperclip, find_client: JSON or a sentence) is sent
+                        // as it is; encoding it again wrapped the JSON in quotes and escapes.
+                        'text' => is_string($content)
+                            ? $content
+                            : json_encode($content, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                     ],
                 ],
                 'isError' => false,
