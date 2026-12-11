@@ -200,7 +200,7 @@ final class McpApiToolsTest extends TestCase
 
     public function testServedByTheMcpServer(): void
     {
-        $server = new McpServerService(false, null, null, null, [$this->tools()]);
+        $server = new McpServerService(false, toolProviders: [$this->tools()]);
 
         $names = array_column($server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['result']['tools'], 'name');
         self::assertContains('api_list', $names);
