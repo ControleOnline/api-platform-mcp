@@ -150,7 +150,7 @@ final class McpChatAdminToolsTest extends TestCase
         $contact->method('dataUser')->willReturn($admin ? $this->createStub(User::class) : null);
         $contact->method('superAdmin')->willReturn($admin);
 
-        return new McpChatToolbox($this->createStub(EntityManagerInterface::class), $server, $this->createStub(StatusService::class), null, null, $contact);
+        return ConversationMcp::toolbox($server, fn ($mcp, $scope) => new McpChatToolbox($this->createStub(EntityManagerInterface::class), $mcp, $this->createStub(StatusService::class), null, null, $contact, scope: $scope));
     }
 
     private function task(): Task
