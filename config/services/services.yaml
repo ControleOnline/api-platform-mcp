@@ -1,3 +1,18 @@
+parameters:
+    # Custom controllers exposed as MCP tools (api-community#549): manual allowlist, because the MCP cannot tell
+    # what a custom endpoint does, expects and returns. Key "METHOD /path" (path as declared, without {._format}):
+    #   'GET /people/companies/my':
+    #       name: api_people_my_companies        # optional tool name
+    #       description: 'Companies of the user'  # what it does and returns
+    #       query: { search: { type: string } }   # optional query parameters (JSON Schema per parameter)
+    #       body: { type: object, properties: {…}, required: […] }  # optional JSON payload (POST/PUT/PATCH)
+    # The app overrides this parameter in its own config.
+    controleonline.mcp.api_custom_tools: {}
+    # Internal paths never exposed as tools (prefix match).
+    controleonline.mcp.api_excluded_paths: ['/mcp', '/oauth', '/.well-known', '/_', '/docs', '/contexts', '/errors', '/validation_errors', '/token']
+    # Resources (short names) never exposed as tools. An operation can also opt out with extraProperties: {mcp: false}.
+    controleonline.mcp.api_excluded_resources: []
+
 services:
     _defaults:
         autowire: true
@@ -101,6 +116,36 @@ services:
         tags: ['controleonline.mcp_tool_provider']
         arguments:
             $http: null
+
+    # Every API endpoint as an MCP tool + api_list (api-community#549): REST resources of API Platform automatically,
+    # custom controllers from controleonline.mcp.api_custom_tools. Built on each tools/list from the API metadata.
+    ControleOnline\Service\McpApiCatalogInterface:
+        alias: ControleOnline\Service\ApiPlatformMcpApiCatalog
+
+    ControleOnline\Service\ApiPlatformMcpApiCatalog:
+        autowire: false
+        arguments:
+            $resourceNameCollectionFactory: '@?api_platform.metadata.resource.name_collection_factory'
+            $resourceMetadataCollectionFactory: '@?api_platform.metadata.resource.metadata_collection_factory'
+            $filterLocator: '@?api_platform.filter_locator'
+            $resourceAccessChecker: '@?api_platform.security.resource_access_checker'
+            $requestStack: '@request_stack'
+            $customTools: '%controleonline.mcp.api_custom_tools%'
+            $excludedPaths: '%controleonline.mcp.api_excluded_paths%'
+            $excludedResources: '%controleonline.mcp.api_excluded_resources%'
+            $logger: '@?logger'
+
+    ControleOnline\Service\McpApiRequestDispatcher:
+        arguments:
+            $kernel: '@http_kernel'
+            $requestStack: '@request_stack'
+
+    ControleOnline\Service\McpApiTools:
+        autowire: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
+        arguments:
+            $dispatch: null
 
     ControleOnline\Service\McpChatQueue:
         autowire: true
