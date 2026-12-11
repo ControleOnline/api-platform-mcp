@@ -47,6 +47,17 @@ services:
     ControleOnline\Service\McpChatToolbox:
         autowire: true
 
+    # Conversation the AI is answering, opened by its MCP client (api-platform-mcp#195)
+    ControleOnline\Service\McpConversationScope:
+        autowire: true
+
+    # Conversation tools of the attendance AI served by the MCP (classify, handoff, resolve, register, requests,
+    # knowledge base): only while the AI's client has the conversation open (api-platform-mcp#195, rule of #1878)
+    ControleOnline\Service\McpConversationTools:
+        autowire: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
+
     # Knowledge base of the company: MediaWiki / WordPress sources set in the AI settings (app-community#1805)
     ControleOnline\Service\McpKnowledgeBase:
         autowire: true
