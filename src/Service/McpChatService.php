@@ -39,6 +39,12 @@ class McpChatService
 {
     public const CONFIG_KEY = McpChatProviderConfig::CONFIG_KEY;
     private const HISTORY_LIMIT = 30;
+    /** Retries of the integration queue while the AI is unavailable (IntegrationService::MAX_RETRIES, delay 1, 2, 3 min). */
+    public const PROVIDER_RETRIES = 3;
+    /** Sent once to the customer while the AI is unavailable; ignored by the burst rule (api-platform-mcp#189). */
+    public const HOLD_MESSAGE = 'Recebemos sua mensagem e já vamos responder. Só um instante, por favor.';
+    /** Sent when every retry failed: a person of the team answers. */
+    public const GAVE_UP_MESSAGE = 'Ainda não consegui responder por aqui. Uma pessoa da nossa equipe vai te responder em breve.';
 
     public function __construct(
         private readonly EntityManagerInterface $em,
@@ -244,6 +250,8 @@ class McpChatService
         if (!is_array($data)) {
             throw new \RuntimeException('Invalid McpChat integration body');
         }
+        // The queue retries with a growing delay when the AI is unavailable (api-platform-mcp#189).
+        $data['_retry'] = (int) $integration->getRetry();
         $this->processQueuedChat($data, $integration->getUser());
     }
 
@@ -404,6 +412,27 @@ class McpChatService
             ]);
         } catch (\Throwable $e) {
             $this->ensureConnection();
+            $unavailable = $e instanceof McpChatProviderUnavailableException
+                && $channel === McpChatToolbox::CHANNEL_CUSTOMER
+                && $toolsUsed === [];
+            $retry = isset($data['_retry']) ? (int) $data['_retry'] : null;
+            if ($unavailable && $retry !== null && $retry < self::PROVIDER_RETRIES) {
+                // The AI is down: the customer hears from us now and the queue tries again later.
+                $this->holdCustomer($task, $company, $userInteraction, $retry);
+                $this->logger?->warning('McpChat AI unavailable, retrying later: ' . $e->getMessage(), [
+                    'task' => $task->getId(),
+                    'interaction' => $interactionId,
+                    'retry' => $retry,
+                ]);
+                throw new McpChatRetryLaterException('AI unavailable, retry ' . ($retry + 1) . ': ' . $e->getMessage(), 0, $e);
+            }
+            if ($unavailable) {
+                $this->logger?->critical('McpChat customer left without an AI answer: ' . $e->getMessage(), [
+                    'task' => $task->getId(),
+                    'interaction' => $interactionId,
+                    'company' => $company->getId(),
+                ]);
+            }
             $this->logger?->error('McpChat failed: ' . $e->getMessage(), [
                 'task' => $task->getId(),
                 'interaction' => $interactionId,
@@ -419,6 +448,10 @@ class McpChatService
                 $note = $channel === McpChatToolbox::CHANNEL_WEB
                     ? $this->addInteraction($task, $company, 'Não consegui responder agora. Tente novamente em instantes.', 'private', 'error')
                     : $this->addInteraction($task, $company, '[Interno] Falha na resposta automática: ' . mb_substr($e->getMessage(), 0, 300), 'private', 'error');
+                if ($unavailable) {
+                    // Never silence: the customer knows a person will answer.
+                    $this->addInteraction($task, $this->aiAuthor($task, $company), self::GAVE_UP_MESSAGE, 'public', 'done');
+                }
                 $this->setStatus($userInteraction, 'error', flush: false);
                 $this->em->flush();
             } catch (\Throwable) {
@@ -435,6 +468,20 @@ class McpChatService
                 'body' => mb_substr($e->getMessage(), 0, 300),
             ]);
             // Not rethrown: a retry would call the LLM again and duplicate replies.
+        }
+    }
+
+    /** First failed attempt: a short public message to the customer; the message stays pending for the retry. */
+    private function holdCustomer(Task $task, People $company, ?TaskInteration $userInteraction, int $retry): void
+    {
+        try {
+            if ($retry === 0) {
+                $this->addInteraction($task, $this->aiAuthor($task, $company), self::HOLD_MESSAGE, 'public', 'done');
+            }
+            $this->setStatus($userInteraction, 'pending', flush: false);
+            $this->em->flush();
+        } catch (\Throwable $hold) {
+            $this->logger?->error('McpChat hold message failed: ' . $hold->getMessage(), ['task' => $task->getId()]);
         }
     }
 
@@ -636,6 +683,9 @@ class McpChatService
                     if ($by instanceof People && $this->attendance?->isAiPeople($provider, $by)) {
                         $assistantIds[] = $author;
                     }
+                }
+                if (trim((string) $r['body']) === self::HOLD_MESSAGE) {
+                    continue;
                 }
                 $rows[] = [
                     'id' => (int) $r['id'],
