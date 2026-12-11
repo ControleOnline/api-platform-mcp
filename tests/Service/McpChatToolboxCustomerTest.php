@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ControleOnline\Mcp\Tests\Service;
 
+// Loaded here: the app's test suite does not use this package's autoload-dev (api-platform-mcp#202).
+require_once __DIR__ . '/ConversationMcp.php';
+
 use ControleOnline\Entity\People;
 use ControleOnline\Entity\Task;
 use ControleOnline\Entity\User;
