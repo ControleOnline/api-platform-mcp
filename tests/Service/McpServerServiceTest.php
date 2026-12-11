@@ -40,7 +40,16 @@ final class McpServerServiceTest extends TestCase
 
     public function testToolsList(): void
     {
-        $response = $this->service->handle([
+        // Business data tools are listed only where the app wires McpBusinessTools (a monitor-only app passes null).
+        $bare = array_column($this->service->handle([
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list',
+        ])['result']['tools'], 'name');
+        $this->assertContains('health_check', $bare);
+        $this->assertContains('list_capabilities', $bare);
+        $this->assertContains('list_my_companies', $bare);
+        $this->assertNotContains('query_business_data', $bare);
+
+        $response = (new McpServerService(true, null, new \ControleOnline\Service\McpBusinessTools()))->handle([
             'jsonrpc' => '2.0',
             'id' => 2,
             'method' => 'tools/list',
