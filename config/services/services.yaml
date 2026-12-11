@@ -71,19 +71,23 @@ services:
     # Clients and tickets on behalf of clients (#1779/#1780)
     ControleOnline\Service\McpChatAdminTools:
         autowire: true
-        autoconfigure: true
+        autoconfigure: false
+        # Tagged explicitly (autoconfigure off, so never twice): apps do not all apply the interface attribute.
+        tags: ['controleonline.mcp_tool_provider']
 
     # GitHub of the ControleOnline organization; GITHUB_ISSUES_TOKEN only on the server
     ControleOnline\Service\McpGithubTools:
         autowire: true
-        autoconfigure: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
         arguments:
             $http: null
 
     # Paperclip (app-community#1781); PAPERCLIP_URL / PAPERCLIP_API_KEY only on the server
     ControleOnline\Service\McpPaperclipTools:
         autowire: true
-        autoconfigure: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
         arguments:
             $http: null
 
