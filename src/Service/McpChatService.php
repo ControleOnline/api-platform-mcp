@@ -301,6 +301,8 @@ class McpChatService
         $this->tickets->usePlatform($platform instanceof People ? $platform : null);
         $userInteraction = $interactionId ? $this->em->getRepository(TaskInteration::class)->find($interactionId) : null;
         $userInteraction = $userInteraction instanceof TaskInteration ? $userInteraction : null;
+        // From the customer's message to the answer, stage by stage (api-platform-mcp#206).
+        $latency = new McpChatLatency(microtime(true), $userInteraction ? (float) $userInteraction->getCreatedAt()->getTimestamp() : null);
 
         // Customer conversations are answered only while an AI is assigned (a person may have taken over).
         if ($channel === McpChatToolbox::CHANNEL_CUSTOMER && !$task->getAiAgent()) {
@@ -315,8 +317,12 @@ class McpChatService
 
             return;
         }
+        if ($channel === McpChatToolbox::CHANNEL_CUSTOMER && $userInteraction !== null) {
+            $latency->mark('burst');
+        }
 
         $toolsUsed = [];
+        $usedProvider = null;
         $this->setStatus($userInteraction, 'processing');
         $this->notify($company, $task, $device, ['status' => 'processing', 'user_interaction_id' => $interactionId]);
 
@@ -346,12 +352,15 @@ class McpChatService
                 throw new \RuntimeException('AI provider not configured for this company');
             }
 
+            $latency->mark('context');
+
             $answer = null;
             // Built here, not inside the arrow function below: fn() captures by value, and the log must see the tools used.
             $this->knowledge?->resetLinks();
             $executor = $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed);
             foreach ($candidates as $i => [$provider, $config]) {
                 try {
+                    $usedProvider = $provider;
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
                         $provider,
                         $config,
@@ -373,6 +382,7 @@ class McpChatService
             }
             // The LLM can take longer than MySQL's wait_timeout (15 s on dev) with no query in between.
             $this->ensureConnection();
+            $latency->mark('model');
 
             // Customer conversations: public, so notifyClient delivers it through the ticket's connection.
             // Customer conversations and /ai chats escalated to a ticket during this run are public.
@@ -389,6 +399,7 @@ class McpChatService
                 // The synthesis may outlast MySQL's wait_timeout.
                 $this->ensureConnection();
                 $audio = $this->voice->store($company, $audio);
+                $latency->mark('voice');
             }
             $assistant = $this->addInteraction($task, $author, $text, $visibility, 'done');
             if ($audio !== null) {
@@ -410,6 +421,8 @@ class McpChatService
                 'user_interaction_id' => $interactionId,
                 'handoff' => $task->getAiAgent() ? null : $task->getType(),
             ]);
+            $latency->mark('send');
+            $this->logLatency($latency, $task, $interactionId, $channel, 'done', $usedProvider, $toolsUsed);
         } catch (\Throwable $e) {
             $this->ensureConnection();
             $unavailable = $e instanceof McpChatProviderUnavailableException
@@ -424,6 +437,8 @@ class McpChatService
                     'interaction' => $interactionId,
                     'retry' => $retry,
                 ]);
+                $latency->mark('failed');
+                $this->logLatency($latency, $task, $interactionId, $channel, 'retry', $usedProvider, $toolsUsed);
                 throw new McpChatRetryLaterException('AI unavailable, retry ' . ($retry + 1) . ': ' . $e->getMessage(), 0, $e);
             }
             if ($unavailable) {
@@ -467,8 +482,34 @@ class McpChatService
                 'user_interaction_id' => $interactionId,
                 'body' => mb_substr($e->getMessage(), 0, 300),
             ]);
+            $latency->mark('failed');
+            $this->logLatency($latency, $task, $interactionId, $channel, 'error', $usedProvider, $toolsUsed);
             // Not rethrown: a retry would call the LLM again and duplicate replies.
         }
+    }
+
+    /**
+     * One log line per answer with the ms of each stage (api-platform-mcp#206): queue, burst, context, model,
+     * voice, send (or failed). Slow answers are warnings so they stand out (api-community#518 p95 goal).
+     *
+     * @param list<string> $toolsUsed
+     */
+    private function logLatency(McpChatLatency $latency, Task $task, int $interactionId, string $channel, string $outcome, ?string $provider, array $toolsUsed): void
+    {
+        $context = [
+            'task' => $task->getId(),
+            'interaction' => $interactionId,
+            'channel' => $channel,
+            'outcome' => $outcome,
+            'provider' => $provider,
+            'tools' => count($toolsUsed),
+        ] + $latency->context();
+        if ($latency->isSlow()) {
+            $this->logger?->warning('McpChat latency', $context);
+
+            return;
+        }
+        $this->logger?->info('McpChat latency', $context);
     }
 
     /** First failed attempt: a short public message to the customer; the message stays pending for the retry. */
