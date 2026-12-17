@@ -1,19 +1,18 @@
 {
-  "version": "1.0.75",
+  "version": "1.0.76",
   "rc": 1,
-  "branch": "rc/1.0.75-rc.1",
-  "baseMaster": "e4c01e422af010959d97f527e55c70077f29ac2f",
-  "baseTag": "v1.0.74",
+  "branch": "rc/1.0.76-rc.1",
+  "baseMaster": "2adffa909df3e5b6f44076cb6e5973a57a50c7b7",
+  "baseTag": "v1.0.75",
   "tasks": [
-    1209,
-    1208
+    210
   ],
-  "taskRepository": "ControleOnline/app-community",
+  "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "cd97e17dd394d4668016cadf796a2cc1bd15e1ed"
+    "ControleOnline/api-platform-mcp": "5c862002908910ded32b6c3e4aef4a733183443e"
   },
   "validation": {
-    "rc1": "S\u00f3 as tools MCP de Amazon (#1209) e Shopee (#1208), opcionais (provider null = tools ocultas). Conflitos resolvidos iguais \u00e0 dev."
+    "rc1": "403 para usuário autenticado sem permissão; 401 só sem sessão (#210)."
   }
 }
