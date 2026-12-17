@@ -17,6 +17,8 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 #[Route('/mcp')]
 class McpChatVoiceController
 {
+    use McpAccessTrait;
+
     public function __construct(
         private readonly McpChatService $chatService,
         private readonly McpChatVoice $voice,
@@ -68,8 +70,8 @@ class McpChatVoiceController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         try {
             return new JsonResponse($action(), Response::HTTP_OK, $this->corsHeaders());
