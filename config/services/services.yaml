@@ -12,6 +12,9 @@ parameters:
     controleonline.mcp.api_excluded_paths: ['/mcp', '/oauth', '/.well-known', '/_', '/docs', '/contexts', '/errors', '/validation_errors', '/token']
     # Resources (short names) never exposed as tools. An operation can also opt out with extraProperties: {mcp: false}.
     controleonline.mcp.api_excluded_resources: []
+    # API mutations (POST/PUT/PATCH/DELETE) as api_* tools: off by default (Security review of api-community#549).
+    # Even when on, an OAuth token needs the mcp:write scope; the AI chat never receives them.
+    controleonline.mcp.api_write_enabled: false
 
 services:
     _defaults:
@@ -146,6 +149,7 @@ services:
         tags: ['controleonline.mcp_tool_provider']
         arguments:
             $dispatch: null
+            $apiWriteEnabled: '%controleonline.mcp.api_write_enabled%'
 
     ControleOnline\Service\McpChatQueue:
         autowire: true

@@ -185,8 +185,11 @@ class ApiPlatformMcpApiCatalog implements McpApiCatalogInterface
                 'previous_object' => null,
                 'request' => $this->requestStack?->getCurrentRequest(),
             ]);
-        } catch (\Throwable) {
-            return true; // the API checks it again on the call
+        } catch (\Throwable $e) {
+            // Listed anyway (expression needs an object, etc.): the API checks it again on the call.
+            $this->logger?->info('MCP API catalog could not pre-check an operation security', ['class' => $resourceClass, 'exception_class' => $e::class]);
+
+            return true;
         }
     }
 
