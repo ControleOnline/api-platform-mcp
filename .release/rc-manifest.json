@@ -1,18 +1,18 @@
 {
-  "version": "1.0.76",
+  "version": "1.0.77",
   "rc": 1,
-  "branch": "rc/1.0.76-rc.1",
-  "baseMaster": "2adffa909df3e5b6f44076cb6e5973a57a50c7b7",
-  "baseTag": "v1.0.75",
+  "branch": "rc/1.0.77-rc.1",
+  "baseMaster": "00e9baebbf3ccbdafedede400159b3d0041b6365",
+  "baseTag": "v1.0.76",
   "tasks": [
-    210
+    214
   ],
   "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "5c862002908910ded32b6c3e4aef4a733183443e"
+    "ControleOnline/api-platform-mcp": "04cee93021d62b3b2e802bb0353fe66f504ccbc2"
   },
   "validation": {
-    "rc1": "403 para usuário autenticado sem permissão; 401 só sem sessão (#210)."
+    "rc1": "IA #214: encerra na confirmacao do cliente, mesmo assunto reabre/continua e assunto novo cria; IA reassume chamado pendente com humano (tempo/mensagens configuraveis) e push de escalonamento com link. Delta unico task-214 sobre master."
   }
 }

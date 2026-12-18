@@ -8,6 +8,8 @@ use ControleOnline\Service\McpApiCatalogInterface;
 use ControleOnline\Service\McpApiTools;
 use ControleOnline\Service\McpServerService;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /** Every API endpoint as an MCP tool, plus api_list (api-community#549). */
 final class McpApiToolsTest extends TestCase
@@ -32,8 +34,17 @@ final class McpApiToolsTest extends TestCase
         ];
     }
 
-    private function tools(): McpApiTools
+    /** @param string|null $oauthScopes scopes of the OAuth token of the /mcp request; null = not an OAuth caller */
+    private function tools(bool $apiWriteEnabled = true, ?string $oauthScopes = null): McpApiTools
     {
+        $stack = new RequestStack();
+        $main = Request::create('https://api.example.com/mcp', 'POST');
+        if ($oauthScopes !== null) {
+            $main->attributes->set('oauth_user_id', 9);
+            $main->attributes->set('oauth_scopes', $oauthScopes);
+        }
+        $stack->push($main);
+
         $catalog = new class ($this) implements McpApiCatalogInterface {
             public function __construct(private readonly McpApiToolsTest $test)
             {
@@ -49,7 +60,7 @@ final class McpApiToolsTest extends TestCase
             $this->calls[] = [$method, $path, $query, $body];
 
             return $this->response;
-        });
+        }, $apiWriteEnabled, $stack);
     }
 
     /** @return list<array<string, mixed>> */
@@ -93,6 +104,54 @@ final class McpApiToolsTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->tools()->call('api_people_delete', ['id' => '1'], false);
+    }
+
+    public function testMutationsAreOffUnlessTheAppEnablesThem(): void
+    {
+        $names = array_column($this->tools(apiWriteEnabled: false)->definitions(true), 'name');
+
+        self::assertContains('api_people_get', $names);
+        self::assertNotContains('api_people_create', $names);
+        self::assertNotContains('api_people_replace', $names);
+        self::assertNotContains('api_people_delete', $names);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->tools(apiWriteEnabled: false)->call('api_people_delete', ['id' => '1'], true);
+    }
+
+    public function testOAuthReadScopeOnlyReachesReads(): void
+    {
+        foreach (['mcp:read', '', 'mcp:read mcp:writer'] as $scopes) {
+            $tools = $this->tools(oauthScopes: $scopes);
+            $names = array_column($tools->definitions(true), 'name');
+            self::assertContains('api_people_list', $names);
+            self::assertContains('api_people_get', $names);
+            foreach (['api_people_create', 'api_people_replace', 'api_people_delete'] as $mutation) {
+                self::assertNotContains($mutation, $names, "scope '{$scopes}' must not see {$mutation}");
+            }
+            try {
+                $tools->call('api_people_delete', ['id' => '1'], true);
+                self::fail("scope '{$scopes}' ran a mutation");
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString('Unknown tool', $e->getMessage());
+            }
+        }
+        self::assertSame([], $this->calls);
+
+        $names = array_column($this->tools(oauthScopes: 'mcp:read mcp:write')->definitions(true), 'name');
+        self::assertContains('api_people_delete', $names);
+    }
+
+    public function testToolsCarryReadOnlyAnnotations(): void
+    {
+        $annotations = array_column($this->tools()->definitions(true), 'annotations', 'name');
+
+        self::assertSame(['readOnlyHint' => true, 'destructiveHint' => false], $annotations['api_list']);
+        self::assertTrue($annotations['api_people_get']['readOnlyHint']);
+        self::assertFalse($annotations['api_people_create']['readOnlyHint']);
+        self::assertFalse($annotations['api_people_create']['destructiveHint']);
+        self::assertFalse($annotations['api_people_delete']['readOnlyHint']);
+        self::assertTrue($annotations['api_people_delete']['destructiveHint']);
     }
 
     public function testInputSchemaHasPathParamsFiltersPaginationAndBody(): void
