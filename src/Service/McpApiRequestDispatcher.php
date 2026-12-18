@@ -12,13 +12,16 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  * Runs an API endpoint for an MCP tool as a sub-request of the current /mcp request (api-community#549).
  *
  * The sub-request goes through the same kernel as an HTTP call: routing, API Platform validation, resource
- * security and error handling are the API's own. It carries the caller's credentials and tenant (Authorization,
- * API-TOKEN, app-domain...) and the already authenticated token, so the tool can do only what the user can do.
+ * security and error handling are the API's own. Authentication is NOT re-done: the firewall does not run on a
+ * sub-request, so the endpoint runs with the token already authenticated on /mcp and the tool can do only what that
+ * user can do. Path-based access_control rules are not evaluated on a sub-request either: protect resources with the
+ * operation's own security expression. Credentials (Authorization, API-TOKEN, cookies) are therefore not copied;
+ * only the tenant and locale headers are (FORWARDED_HEADERS), plus the app-domain attribute set by the OAuth listener.
  */
 class McpApiRequestDispatcher
 {
-    /** Headers rebuilt for the sub-request instead of copied from the MCP request. */
-    private const REBUILT_HEADERS = ['content-type', 'content-length', 'accept', 'accept-encoding', 'transfer-encoding'];
+    /** Headers of the MCP request copied to the sub-request (allowlist; the rest is rebuilt or dropped). */
+    private const FORWARDED_HEADERS = ['app-domain', 'accept-language'];
 
     public function __construct(
         private readonly HttpKernelInterface $kernel,
@@ -38,10 +41,10 @@ class McpApiRequestDispatcher
         // Query in the URI for every method (Request::create would send it as form fields on POST/PUT/PATCH).
         $uri = ($main?->getSchemeAndHttpHost() ?? '') . $path . ($query === [] ? '' : '?' . http_build_query($query));
 
-        $request = Request::create($uri, $method, [], $main?->cookies->all() ?? [], [], [], $content);
-        foreach ($main?->headers->all() ?? [] as $name => $values) {
-            if (!in_array(strtolower((string) $name), self::REBUILT_HEADERS, true)) {
-                $request->headers->set((string) $name, $values);
+        $request = Request::create($uri, $method, [], [], [], [], $content);
+        foreach (self::FORWARDED_HEADERS as $name) {
+            if ($main?->headers->has($name)) {
+                $request->headers->set($name, $main->headers->all($name));
             }
         }
         if ($main !== null && $main->attributes->has('app-domain')) {

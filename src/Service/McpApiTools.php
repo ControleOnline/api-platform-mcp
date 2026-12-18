@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace ControleOnline\Service;
 
+use Symfony\Component\HttpFoundation\RequestStack;
+
 /**
  * Every endpoint of the API as an MCP tool, plus api_list (api-community#549).
  *
@@ -13,8 +15,13 @@ namespace ControleOnline\Service;
  *
  * A call checks the arguments against the tool schema and then runs the endpoint through the API itself
  * (McpApiRequestDispatcher): the API validates the payload, applies the resource security and returns its own
- * errors, which go back to the caller with the HTTP status. Mutations (POST/PUT/PATCH/DELETE) exist only when the
- * MCP server allows writes.
+ * errors, which go back to the caller with the HTTP status.
+ *
+ * Mutations (POST/PUT/PATCH/DELETE) are opt-in and least privilege (Security review of api-community#549): they exist
+ * only when the app enables controleonline.mcp.api_write_enabled (default false), the MCP server allows writes and,
+ * for an OAuth caller, the access token carries the mcp:write scope. An OAuth token with mcp:read only sees reads,
+ * because the sub-request reuses its authentication against the whole API. Each tool carries the MCP annotations
+ * readOnlyHint/destructiveHint so consumers (the AI chat) can keep mutations away from the LLM.
  */
 class McpApiTools implements McpToolProviderInterface
 {
@@ -23,6 +30,8 @@ class McpApiTools implements McpToolProviderInterface
     private const MAX_NAME = 64;
     private const ACTIONS = ['POST' => 'create', 'PUT' => 'replace', 'PATCH' => 'update', 'DELETE' => 'delete'];
     private const READ_METHODS = ['GET', 'HEAD'];
+    /** OAuth scope that grants the API mutations (mcp:read only reaches the reads). */
+    public const WRITE_SCOPE = 'mcp:write';
     private const PAGINATION = [
         'page' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Page of the collection (starts at 1).'],
         'itemsPerPage' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Items per page.'],
@@ -35,6 +44,8 @@ class McpApiTools implements McpToolProviderInterface
         private readonly McpApiCatalogInterface $catalog,
         ?McpApiRequestDispatcher $dispatcher = null,
         ?callable $dispatch = null,
+        private readonly bool $apiWriteEnabled = false,
+        private readonly ?RequestStack $requestStack = null,
     ) {
         $this->dispatch = $dispatch ?? ($dispatcher !== null ? $dispatcher->dispatch(...) : static function (): array {
             throw new \RuntimeException('MCP API dispatcher is not configured');
@@ -48,12 +59,14 @@ class McpApiTools implements McpToolProviderInterface
             'description' => 'Lists every API endpoint available as an MCP tool, grouped by resource (REST resources come in '
                 . 'automatically; custom endpoints only when configured). Use it to find the api_* tool to call.',
             'inputSchema' => self::listSchema(),
+            'annotations' => ['readOnlyHint' => true, 'destructiveHint' => false],
         ]];
         foreach ($this->tools($writeEnabled) as $tool) {
             $tools[] = [
                 'name' => $tool['name'],
                 'description' => $tool['description'],
                 'inputSchema' => $tool['inputSchema'],
+                'annotations' => $tool['annotations'],
             ];
         }
 
@@ -111,6 +124,7 @@ class McpApiTools implements McpToolProviderInterface
      */
     private function tools(bool $writeEnabled): array
     {
+        $writeEnabled = $writeEnabled && $this->apiWriteEnabled && $this->callerMayWrite();
         $operations = array_values(array_filter(
             $this->catalog->operations(),
             static fn (array $operation): bool => $writeEnabled || in_array($operation['method'], self::READ_METHODS, true)
@@ -129,10 +143,29 @@ class McpApiTools implements McpToolProviderInterface
                 'inputSchema' => self::inputSchema($operation, $pathParams),
                 'pathParams' => $pathParams,
                 'operation' => $operation,
+                'annotations' => [
+                    'readOnlyHint' => in_array($operation['method'], self::READ_METHODS, true),
+                    'destructiveHint' => $operation['method'] === 'DELETE',
+                ],
             ];
         }
 
         return $tools;
+    }
+
+    /**
+     * An OAuth access token (oauth_scopes set on the /mcp request by OAuthTenantRequestListener) writes only with
+     * the mcp:write scope. Other callers (API-TOKEN, session) are already authenticated for the whole API.
+     */
+    private function callerMayWrite(): bool
+    {
+        $main = $this->requestStack?->getMainRequest();
+        if ($main === null || (!$main->attributes->has('oauth_scopes') && !$main->attributes->has('oauth_user_id'))) {
+            return true;
+        }
+        $scopes = preg_split('/\s+/', trim((string) $main->attributes->get('oauth_scopes', ''))) ?: [];
+
+        return in_array(self::WRITE_SCOPE, $scopes, true);
     }
 
     /**

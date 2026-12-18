@@ -21,6 +21,9 @@ final class McpApiRequestDispatcherTest extends TestCase
     {
         $main = Request::create('https://api.example.com/mcp/shop.example.com', 'POST', [], [], [], [], '{"jsonrpc":"2.0"}');
         $main->headers->set('Authorization', 'Bearer user-token');
+        $main->headers->set('API-TOKEN', 'secret');
+        $main->headers->set('Accept-Language', 'pt-BR');
+        $main->cookies->set('PHPSESSID', 'session');
         $main->headers->set('app-domain', 'shop.example.com');
         $main->headers->set('Content-Type', 'application/json-rpc');
         $main->attributes->set('app-domain', 'shop.example.com');
@@ -48,7 +51,7 @@ final class McpApiRequestDispatcherTest extends TestCase
         $this->handled[] = [$request, $type, $catch];
     }
 
-    public function testSubRequestCarriesCallerCredentialsAndTenant(): void
+    public function testSubRequestCarriesTenantButNotCredentials(): void
     {
         $result = $this->dispatcher(new Response('{"id":5,"name":"Ana"}', 201))
             ->dispatch('POST', '/people', ['x' => '1', 'id' => ['2', '3']], ['name' => 'Ana']);
@@ -63,7 +66,11 @@ final class McpApiRequestDispatcherTest extends TestCase
         self::assertSame(['2', '3'], $request->query->all('id'));
         self::assertSame([], $request->request->all());
         self::assertSame('api.example.com', $request->getHost());
-        self::assertSame('Bearer user-token', $request->headers->get('Authorization'));
+        // Credentials are not copied: the sub-request runs with the token already authenticated on /mcp.
+        self::assertFalse($request->headers->has('Authorization'));
+        self::assertFalse($request->headers->has('API-TOKEN'));
+        self::assertSame([], $request->cookies->all());
+        self::assertSame('pt-BR', $request->headers->get('Accept-Language'));
         self::assertSame('shop.example.com', $request->headers->get('app-domain'));
         self::assertSame('shop.example.com', $request->attributes->get('app-domain'));
         self::assertSame('application/json', $request->headers->get('Content-Type'));
