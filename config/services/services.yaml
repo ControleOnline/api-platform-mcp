@@ -180,6 +180,23 @@ services:
         autowire: true
         autoconfigure: true
 
+    # Trello (api-platform-mcp#166): MCP tools, OAuth callback and webhook; TRELLO_API_KEY / TRELLO_API_SECRET only on the server
+    ControleOnline\Service\McpTrelloClient:
+        autowire: true
+        arguments:
+            $http: null
+
+    ControleOnline\Service\McpTrelloTools:
+        autowire: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
+
+    ControleOnline\Service\McpTrelloWebhook:
+        autowire: true
+
+    ControleOnline\Controller\TrelloIntegrationController:
+        tags: ['controller.service_arguments']
+
     # Ticket manager where the AI opens tasks: GitHub, Jira, Trello or Notion (app-community#1819).
     ControleOnline\Service\McpTicketManager:
         autowire: true
