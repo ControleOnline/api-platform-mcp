@@ -1,19 +1,34 @@
 {
-  "version": "1.0.83",
+  "version": "1.0.85",
   "rc": 1,
-  "branch": "rc/1.0.83-rc.1",
-  "baseMaster": "89bd2a96d2dae792a4892b5a66db26b86b71501e",
-  "baseTag": "v1.0.82",
+  "branch": "rc/1.0.85-rc.1",
+  "baseMaster": "d2a61cdb25cf4171885d517753ad4bbad9ea2ec3",
+  "baseTag": "v1.0.83",
   "tasks": [
-    399
+    1768,
+    166
   ],
-  "taskRepository": "ControleOnline/api-platform-integration",
+  "taskRepositories": {
+    "1768": "ControleOnline/app-community",
+    "166": "ControleOnline/api-platform-mcp"
+  },
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "d03dfa93aa776363415f761816a10495c3f467cb",
-    "ControleOnline/api-platform-integration": "758728a8383d1f8a80c221a6d4b02ae46ebfeaf4"
+    "ControleOnline/api-platform-mcp": "89e2a7c518029c3b3115483da8b32a16534ee1ca"
   },
+  "integration": [
+    {
+      "task": 1768,
+      "source": "rc/1.0.84-rc.1 (3b39e5c, 3e3a684)",
+      "result": "9258ba1692de646566bca04a7bee9dca95fc75f8"
+    },
+    {
+      "task": 166,
+      "source": "task-166 @7672283 (abd2ccd, 7672283)",
+      "result": "89e2a7c518029c3b3115483da8b32a16534ee1ca"
+    }
+  ],
   "validation": {
-    "rc1": "Tools MCP mercadolivre_get_item_clips (leitura) e mercadolivre_upload_item_clip (escrita, mcp:write, video_base64 max 16 MB, .mp4/.mov/.mpeg/.avi) + interface McpMercadoLivreProviderInterface getItemClips/uploadItemClip (api-platform-integration#399). PR #240 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 15/15, McpServerServiceTest 14/14. Delta cherry-picked sobre master. Par obrigatorio com api-platform-integration 1.0.96."
+    "rc1": "Single mcp RC for the api-community 1.10.321-rc.1 composition (CTO order 2026-12-19 20:10 -03). Clean cherry-picks of #1768 (same patches as 1.0.84-rc.1) and #166 (task-166 @7672283, QA/Security accepted) on master v1.0.83. Suite runs inside api-community (standalone module lacks Symfony deps)."
   }
 }
