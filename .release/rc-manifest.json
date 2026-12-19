@@ -1,18 +1,19 @@
 {
-  "version": "1.0.82",
+  "version": "1.0.83",
   "rc": 1,
-  "branch": "rc/1.0.82-rc.1",
-  "baseMaster": "e6eac95697508e1572ee1d62f00e72faf584e869",
-  "baseTag": "v1.0.81",
+  "branch": "rc/1.0.83-rc.1",
+  "baseMaster": "89bd2a96d2dae792a4892b5a66db26b86b71501e",
+  "baseTag": "v1.0.82",
   "tasks": [
-    237
+    399
   ],
-  "taskRepository": "ControleOnline/api-platform-mcp",
+  "taskRepository": "ControleOnline/api-platform-integration",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "dca19bf26aa04c776bc206ac159db47901b660a8"
+    "ControleOnline/api-platform-mcp": "d03dfa93aa776363415f761816a10495c3f467cb",
+    "ControleOnline/api-platform-integration": "758728a8383d1f8a80c221a6d4b02ae46ebfeaf4"
   },
   "validation": {
-    "rc1": "mercadolivre_create_item aceita family_name sem title e remove title com family_name (user product MLB3843). PR #238 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 14/14. Delta task-237 cherry-picked sobre master."
+    "rc1": "Tools MCP mercadolivre_get_item_clips (leitura) e mercadolivre_upload_item_clip (escrita, mcp:write, video_base64 max 16 MB, .mp4/.mov/.mpeg/.avi) + interface McpMercadoLivreProviderInterface getItemClips/uploadItemClip (api-platform-integration#399). PR #240 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 15/15, McpServerServiceTest 14/14. Delta cherry-picked sobre master. Par obrigatorio com api-platform-integration 1.0.96."
   }
 }
