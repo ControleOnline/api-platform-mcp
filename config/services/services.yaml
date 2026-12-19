@@ -131,6 +131,10 @@ services:
         autowire: true
 
     # Contact of customer conversations: identification, pre-registration, /mcp as the contact (#1768)
+    ControleOnline\Service\McpChatAppIdentity:
+        arguments:
+            $secret: "%kernel.secret%"
+
     ControleOnline\Service\McpChatContact:
         autowire: true
 
