@@ -11,6 +11,7 @@ from the API Platform metadata, so a new endpoint shows up without any change in
 | --- | --- |
 | REST operation described by API Platform (`Get`, `GetCollection`, `Post`, `Put`, `Patch`, `Delete`) | automatic |
 | Operation served by a custom controller (`controller: ...`) | only when listed in `controleonline.mcp.api_custom_tools` |
+| Plain Symfony route API Platform never describes (e.g. `ShippingLabelController`) | only when listed in `controleonline.mcp.api_custom_tools`; the allowlist entry stands alone, no API Platform metadata needed |
 | `openapi: false`, `NotExposed`, `extraProperties: {mcp: false}` | never |
 | Paths in `controleonline.mcp.api_excluded_paths` (`/mcp`, `/oauth`, `/.well-known`, `/_`, `/docs`, `/token`…) | never |
 | Resources in `controleonline.mcp.api_excluded_resources` | never |
@@ -41,7 +42,9 @@ Optional arguments: `resource` (e.g. `People`) and `kind`.
 Security review of api-community#549: the sub-request reuses the `/mcp` authentication against the whole API, so
 the mutations (`*_create`, `*_replace`, `*_update`, `*_delete`, custom `POST`/`PUT`/`PATCH`/`DELETE`) need every gate:
 
-1. `controleonline.mcp.api_write_enabled: true` in the app config (default `false`: only `GET`/`HEAD` tools);
+1. REST mutations: `controleonline.mcp.api_write_enabled: true` in the app config (default `false`). A custom
+   endpoint allowlisted with `write: true` does not need this global switch — one reviewed endpoint must not expose
+   every REST mutation;
 2. the MCP server allows writes (`$readOnly: false`);
 3. an OAuth caller (`oauth_scopes` on the `/mcp` request) has the `mcp:write` scope. A token with only `mcp:read`
    sees and calls the reads only. Callers authenticated by `API-TOKEN`/session already reach the whole API.
@@ -57,7 +60,11 @@ the sub-request and also hides the tool from `tools/list` when it denies the use
 
 ## Allowlisting a custom controller
 
-In the app config (e.g. `config/packages/mcp.yaml` of api-community):
+Defaults ship in this package's `config/services/services.yaml` (Mercado Livre shipping labels:
+`api_mercadolivre_shipments_pending`, `api_mercadolivre_shipments_labels` with `write: true`,
+`api_mercadolivre_shipments_scan`, `api_mercadolivre_labels_settings` — the endpoint itself checks `ROLE_HUMAN`
+and company access). A new custom endpoint is registered the same way, in this package or overridden by the app
+config (e.g. `config/packages/mcp.yaml` of api-community):
 
 ```yaml
 parameters:
@@ -69,12 +76,16 @@ parameters:
                 search: { type: string }
         'POST /orders/{id}/checkout':
             description: 'Closes the cart of the order and creates its invoice.'
-            body:                                       # optional JSON payload
+            write: true                                 # mutation: mcp:write required, no global switch
+            body:                                       # optional JSON payload, required fields enforced
                 type: object
+                required: [payment]
                 properties: { payment: { type: string } }
 ```
 
-The key is `METHOD /path` exactly as declared in the operation, without `{._format}`.
+The key is `METHOD /path` exactly as declared in the operation/route, without `{._format}`. `resource` groups the
+tool in `api_list`; `required` lists required query/path parameters; body `required`/`properties`/`items`/
+`additionalProperties: false` are validated before the API is called.
 
 ## Code
 

@@ -12,8 +12,10 @@ use Symfony\Component\HttpFoundation\RequestStack;
  *
  * - REST: every HTTP operation API Platform describes is listed automatically, so a new resource or operation
  *   becomes an MCP tool without any change here.
- * - Custom controllers: listed only when present in $customTools ("METHOD /path" => description, query, body),
- *   because only a person knows what such an endpoint does, expects and returns.
+ * - Custom controllers: listed only when present in $customTools ("METHOD /path" => name, resource, description,
+ *   query, required, body, write), because only a person knows what such an endpoint does, expects and returns.
+ *   A custom entry stands on its own: plain Symfony routes that API Platform never describes (e.g. the Mercado
+ *   Livre shipping-label controller) are listed from the allowlist alone, without any API Platform metadata.
  * - Never listed: operations not exposed or hidden from the docs (openapi: false), operations marked
  *   extraProperties: {mcp: false}, internal paths ($excludedPaths), excluded resources ($excludedResources)
  *   and operations whose resource security denies the current user.
@@ -49,10 +51,31 @@ class ApiPlatformMcpApiCatalog implements McpApiCatalogInterface
 
     public function operations(): array
     {
-        if ($this->resourceNameCollectionFactory === null || $this->resourceMetadataCollectionFactory === null) {
-            return [];
+        $operations = [];
+        if ($this->resourceNameCollectionFactory !== null && $this->resourceMetadataCollectionFactory !== null) {
+            $operations = $this->resourceOperations();
         }
 
+        // Standalone custom endpoints (plain Symfony routes): the allowlist is the whole declaration, so they are
+        // listed even when API Platform describes no such operation. When API Platform does describe the same
+        // method+path, that entry (with its resource security pre-check) wins and the allowlist only configures it.
+        $seen = [];
+        foreach ($operations as $operation) {
+            $seen[$operation['method'] . ' ' . $operation['path']] = true;
+        }
+        foreach ($this->customTools as $key => $config) {
+            $entry = $this->customEntry((string) $key, $config);
+            if ($entry !== null && !isset($seen[$entry['method'] . ' ' . $entry['path']])) {
+                $operations[] = $entry;
+            }
+        }
+
+        return $operations;
+    }
+
+    /** @return list<array<string, mixed>> operations API Platform describes (REST automatic, custom allowlisted) */
+    private function resourceOperations(): array
+    {
         $operations = [];
         foreach ($this->resourceNameCollectionFactory->create() as $resourceClass) {
             try {
@@ -128,12 +151,59 @@ class ApiPlatformMcpApiCatalog implements McpApiCatalogInterface
             $entry['description'] = (string) ($config['description'] ?? $entry['description']);
             $entry['query'] = is_array($config['query'] ?? null) ? $config['query'] : [];
             $entry['body'] = is_array($config['body'] ?? null) ? $config['body'] : null;
+            $entry['required'] = self::stringList($config['required'] ?? null);
+            $entry['write'] = ($config['write'] ?? false) === true;
             if (is_string($config['name'] ?? null) && $config['name'] !== '') {
                 $entry['name'] = $config['name'];
             }
         }
 
         return $entry;
+    }
+
+    /**
+     * One allowlisted custom endpoint declared only in $customTools ("METHOD /path"), with no API Platform
+     * operation behind it. Invalid declarations and excluded paths/resources are skipped, never listed.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function customEntry(string $key, mixed $config): ?array
+    {
+        if (!is_array($config) || preg_match('#^(GET|HEAD|POST|PUT|PATCH|DELETE) (/\S*)$#', trim($key), $matches) !== 1) {
+            return null;
+        }
+        [, $method, $path] = $matches;
+        $path = self::path($path);
+        $resource = is_string($config['resource'] ?? null) && $config['resource'] !== '' ? $config['resource'] : 'Custom';
+        if ($path === '' || $this->excludedPath($path) || in_array($resource, $this->excludedResources, true)) {
+            return null;
+        }
+
+        $entry = [
+            'resource' => $resource,
+            'method' => $method,
+            'path' => $path,
+            'collection' => ($config['collection'] ?? false) === true,
+            'kind' => 'custom',
+            'description' => (string) ($config['description'] ?? ''),
+            'query' => is_array($config['query'] ?? null) ? $config['query'] : [],
+            'body' => is_array($config['body'] ?? null) ? $config['body'] : null,
+            'required' => self::stringList($config['required'] ?? null),
+            'write' => ($config['write'] ?? false) === true,
+        ];
+        if (is_string($config['name'] ?? null) && $config['name'] !== '') {
+            $entry['name'] = $config['name'];
+        }
+
+        return $entry;
+    }
+
+    /** @return list<string> */
+    private static function stringList(mixed $value): array
+    {
+        return is_array($value)
+            ? array_values(array_filter($value, static fn (mixed $item): bool => is_string($item) && $item !== ''))
+            : [];
     }
 
     /**

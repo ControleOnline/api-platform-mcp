@@ -7,13 +7,52 @@ parameters:
     #       query: { search: { type: string } }   # optional query parameters (JSON Schema per parameter)
     #       body: { type: object, properties: {…}, required: […] }  # optional JSON payload (POST/PUT/PATCH)
     # The app overrides this parameter in its own config.
-    controleonline.mcp.api_custom_tools: {}
+    controleonline.mcp.api_custom_tools:
+        'GET /marketplace/integrations/mercadolivre/shipments/pending':
+            name: api_mercadolivre_shipments_pending
+            resource: MercadoLivreShipments
+            description: 'Pending Mercado Livre shipments of a company for label printing: totals and shipments grouped as printable (ready, not printed), unprinted and waiting. Read-only; call before printing labels.'
+            required: [provider_id]
+            query:
+                provider_id: { type: integer, minimum: 1, description: 'Company (provider) id, e.g. from list_my_companies.' }
+                refresh: { type: boolean, description: 'Refresh shipment status from Mercado Livre first (default true).' }
+        'POST /marketplace/integrations/mercadolivre/shipments/labels':
+            name: api_mercadolivre_shipments_labels
+            resource: MercadoLivreShipments
+            write: true
+            description: 'Prints Mercado Livre shipping labels of a company and marks them printed: returns documents (base64 content per shipment/order) and failures. Call once with only_unprinted=true after api_mercadolivre_shipments_pending; repeating reprints.'
+            body:
+                type: object
+                additionalProperties: false
+                required: [provider_id]
+                properties:
+                    provider_id: { type: integer, minimum: 1, description: 'Company (provider) id, e.g. from list_my_companies.' }
+                    company_id: { type: integer, minimum: 1, description: 'Alias of provider_id accepted by the endpoint.' }
+                    order_ids: { type: array, items: { type: integer, minimum: 1 }, description: 'Optional local order ids to print; omit for all pending.' }
+                    only_unprinted: { type: boolean, description: 'Print only labels not printed yet (default true).' }
+                    format: { type: string, enum: [pdf, zpl2], description: 'Label format (default pdf).' }
+        'GET /marketplace/integrations/mercadolivre/shipments/scan':
+            name: api_mercadolivre_shipments_scan
+            resource: MercadoLivreShipments
+            description: 'Resolves a scanned Mercado Livre label code to its local order/shipment for a company. Read-only.'
+            required: [provider_id, code]
+            query:
+                provider_id: { type: integer, minimum: 1, description: 'Company (provider) id.' }
+                code: { type: string, description: 'Scanned label/tracking code.' }
+        'GET /marketplace/integrations/mercadolivre/labels/settings':
+            name: api_mercadolivre_labels_settings
+            resource: MercadoLivreShipments
+            description: 'Mercado Livre label options of a company (e.g. print_danfe). Read-only.'
+            required: [provider_id]
+            query:
+                provider_id: { type: integer, minimum: 1, description: 'Company (provider) id.' }
     # Internal paths never exposed as tools (prefix match).
     controleonline.mcp.api_excluded_paths: ['/mcp', '/oauth', '/.well-known', '/_', '/docs', '/contexts', '/errors', '/validation_errors', '/token']
     # Resources (short names) never exposed as tools. An operation can also opt out with extraProperties: {mcp: false}.
     controleonline.mcp.api_excluded_resources: []
-    # API mutations (POST/PUT/PATCH/DELETE) as api_* tools: off by default (Security review of api-community#549).
-    # Even when on, an OAuth token needs the mcp:write scope; the AI chat never receives them.
+    # REST API mutations (POST/PUT/PATCH/DELETE) as api_* tools: off by default (Security review of api-community#549).
+    # Even when on, an OAuth token needs the mcp:write scope; the AI chat never receives mutations. A custom endpoint
+    # allowlisted above with write: true does not need this switch, but still needs mcp:write.
     controleonline.mcp.api_write_enabled: false
 
 services:

@@ -186,4 +186,55 @@ final class ApiPlatformMcpApiCatalogTest extends TestCase
     {
         self::assertSame([], (new ApiPlatformMcpApiCatalog())->operations());
     }
+
+    public function testStandaloneCustomEndpointsNeedNoApiPlatformMetadata(): void
+    {
+        // Plain Symfony route (Mercado Livre shipping labels): API Platform describes no such operation, and here
+        // there is not even API Platform metadata — the allowlist alone must list it (api-community#549).
+        $catalog = new ApiPlatformMcpApiCatalog(customTools: [
+            'GET /marketplace/integrations/mercadolivre/shipments/pending' => [
+                'name' => 'api_mercadolivre_shipments_pending',
+                'resource' => 'MercadoLivreShipments',
+                'description' => 'Pending shipments.',
+                'required' => ['provider_id'],
+                'query' => ['provider_id' => ['type' => 'integer', 'minimum' => 1]],
+            ],
+            'POST /marketplace/integrations/mercadolivre/shipments/labels' => [
+                'name' => 'api_mercadolivre_shipments_labels',
+                'resource' => 'MercadoLivreShipments',
+                'write' => true,
+                'body' => ['type' => 'object', 'required' => ['provider_id']],
+            ],
+            'GET /oauth/token' => ['name' => 'api_oauth_token', 'resource' => 'Token'],
+            'bogus key' => ['name' => 'api_bogus'],
+        ], excludedPaths: ['/oauth', '/mcp']);
+
+        $routes = self::byRoute($catalog);
+
+        self::assertSame([
+            'GET /marketplace/integrations/mercadolivre/shipments/pending',
+            'POST /marketplace/integrations/mercadolivre/shipments/labels',
+        ], array_keys($routes));
+        $pending = $routes['GET /marketplace/integrations/mercadolivre/shipments/pending'];
+        self::assertSame('custom', $pending['kind']);
+        self::assertSame('MercadoLivreShipments', $pending['resource']);
+        self::assertSame(['provider_id'], $pending['required']);
+        self::assertFalse($pending['write']);
+        self::assertTrue($routes['POST /marketplace/integrations/mercadolivre/shipments/labels']['write']);
+    }
+
+    public function testStandaloneCustomDoesNotDuplicateAnApiPlatformOperation(): void
+    {
+        $routes = self::byRoute($this->catalog([
+            'GET /people/companies/my' => ['name' => 'api_my_companies', 'description' => 'Mine.'],
+            'GET /standalone' => ['name' => 'api_standalone', 'resource' => 'Custom'],
+        ]));
+
+        self::assertSame('api_my_companies', $routes['GET /people/companies/my']['name']);
+        self::assertArrayHasKey('GET /standalone', $routes);
+        self::assertSame(
+            count($routes),
+            count(array_unique(array_map(static fn (array $op): string => $op['method'] . ' ' . $op['path'], $routes)))
+        );
+    }
 }

@@ -17,11 +17,14 @@ use Symfony\Component\HttpFoundation\RequestStack;
  * (McpApiRequestDispatcher): the API validates the payload, applies the resource security and returns its own
  * errors, which go back to the caller with the HTTP status.
  *
- * Mutations (POST/PUT/PATCH/DELETE) are opt-in and least privilege (Security review of api-community#549): they exist
- * only when the app enables controleonline.mcp.api_write_enabled (default false), the MCP server allows writes and,
- * for an OAuth caller, the access token carries the mcp:write scope. An OAuth token with mcp:read only sees reads,
- * because the sub-request reuses its authentication against the whole API. Each tool carries the MCP annotations
- * readOnlyHint/destructiveHint so consumers (the AI chat) can keep mutations away from the LLM.
+ * Mutations (POST/PUT/PATCH/DELETE) are opt-in and least privilege (Security review of api-community#549): REST
+ * mutations exist only when the app enables controleonline.mcp.api_write_enabled (default false); a custom endpoint
+ * explicitly allowlisted with write: true in controleonline.mcp.api_custom_tools exists without that global switch,
+ * so one reviewed endpoint (e.g. printing Mercado Livre shipping labels) does not expose every REST mutation. Both
+ * also need the MCP server allowing writes and, for an OAuth caller, the mcp:write scope. An OAuth token with
+ * mcp:read only sees reads, because the sub-request reuses its authentication against the whole API. Each tool
+ * carries the MCP annotations readOnlyHint/destructiveHint so consumers (the AI chat) can keep mutations away
+ * from the LLM.
  */
 class McpApiTools implements McpToolProviderInterface
 {
@@ -124,10 +127,12 @@ class McpApiTools implements McpToolProviderInterface
      */
     private function tools(bool $writeEnabled): array
     {
-        $writeEnabled = $writeEnabled && $this->apiWriteEnabled && $this->callerMayWrite();
+        $callerMayWrite = $writeEnabled && $this->callerMayWrite();
         $operations = array_values(array_filter(
             $this->catalog->operations(),
-            static fn (array $operation): bool => $writeEnabled || in_array($operation['method'], self::READ_METHODS, true)
+            fn (array $operation): bool => in_array($operation['method'], self::READ_METHODS, true)
+                || ($callerMayWrite && ($this->apiWriteEnabled
+                    || (($operation['kind'] ?? null) === 'custom' && ($operation['write'] ?? false) === true)))
         ));
         // Stable names: the same endpoint keeps its tool name whatever the order of the metadata.
         usort($operations, static fn (array $a, array $b): int => [$a['resource'], $a['path'], $a['method']] <=> [$b['resource'], $b['path'], $b['method']]);
@@ -238,9 +243,15 @@ class McpApiTools implements McpToolProviderInterface
             $properties += self::PAGINATION;
         }
         $required = $pathParams;
+        foreach ((array) ($operation['required'] ?? []) as $param) {
+            if (is_string($param) && isset($properties[$param]) && !in_array($param, $required, true)) {
+                $required[] = $param;
+            }
+        }
         if (is_array($operation['body'])) {
             $properties['body'] = $operation['body'];
-            if ($operation['kind'] === 'rest' && in_array($operation['method'], ['POST', 'PUT'], true)) {
+            if (($operation['kind'] === 'rest' && in_array($operation['method'], ['POST', 'PUT'], true))
+                || !empty($operation['body']['required'])) {
                 $required[] = 'body';
             }
         }
@@ -284,6 +295,17 @@ class McpApiTools implements McpToolProviderInterface
     /** @param array<string, mixed> $schema */
     private function checkType(string $argument, mixed $value, array $schema): void
     {
+        $this->checkValue($argument, $value, $schema);
+    }
+
+    /**
+     * Type/enum/minimum of one value, recursing into array items and object properties so a custom endpoint's
+     * declared body (required fields, item types, additionalProperties: false) is enforced before the API call.
+     *
+     * @param array<string, mixed> $schema
+     */
+    private function checkValue(string $argument, mixed $value, array $schema): void
+    {
         $type = $schema['type'] ?? null;
         $valid = match ($type) {
             'string' => is_string($value) || is_int($value) || is_float($value),
@@ -302,6 +324,28 @@ class McpApiTools implements McpToolProviderInterface
         }
         if (isset($schema['minimum']) && is_numeric($value) && $value < $schema['minimum']) {
             throw new \InvalidArgumentException("Argument {$argument} must be at least {$schema['minimum']}.");
+        }
+        if ($type === 'array' && is_array($value) && is_array($schema['items'] ?? null)) {
+            foreach ($value as $index => $item) {
+                $this->checkValue("{$argument}[{$index}]", $item, $schema['items']);
+            }
+        }
+        if ($type === 'object' && is_array($value)) {
+            $properties = is_array($schema['properties'] ?? null) ? $schema['properties'] : [];
+            foreach ((array) ($schema['required'] ?? []) as $field) {
+                if (is_string($field) && (!array_key_exists($field, $value) || $value[$field] === null || $value[$field] === '')) {
+                    throw new \InvalidArgumentException("Argument {$argument}.{$field} is required.");
+                }
+            }
+            foreach ($value as $field => $fieldValue) {
+                if (isset($properties[$field]) && is_array($properties[$field])) {
+                    $this->checkValue("{$argument}.{$field}", $fieldValue, $properties[$field]);
+                } elseif (($schema['additionalProperties'] ?? null) === false && $properties !== []) {
+                    throw new \InvalidArgumentException(
+                        "Unknown argument {$argument}.{$field}. Accepted: " . implode(', ', array_keys($properties)) . '.'
+                    );
+                }
+            }
         }
     }
 

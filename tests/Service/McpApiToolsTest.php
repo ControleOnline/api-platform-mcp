@@ -257,6 +257,64 @@ final class McpApiToolsTest extends TestCase
         }
     }
 
+    public function testAllowlistedCustomWriteNeedsMcpWriteButNotTheGlobalSwitch(): void
+    {
+        // Shipping labels: one reviewed custom mutation, api_write_enabled stays off, REST mutations stay hidden.
+        $this->operations[] = self::op('MercadoLivreShipments', 'GET',
+            '/marketplace/integrations/mercadolivre/shipments/pending', kind: 'custom',
+            name: 'api_mercadolivre_shipments_pending',
+            query: ['provider_id' => ['type' => 'integer', 'minimum' => 1]], required: ['provider_id']);
+        $this->operations[] = self::op('MercadoLivreShipments', 'POST',
+            '/marketplace/integrations/mercadolivre/shipments/labels', kind: 'custom',
+            name: 'api_mercadolivre_shipments_labels', write: true,
+            body: ['type' => 'object', 'additionalProperties' => false, 'required' => ['provider_id'], 'properties' => [
+                'provider_id' => ['type' => 'integer', 'minimum' => 1],
+                'order_ids' => ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1]],
+                'only_unprinted' => ['type' => 'boolean'],
+                'format' => ['type' => 'string', 'enum' => ['pdf', 'zpl2']],
+            ]]);
+
+        $read = array_column($this->tools(apiWriteEnabled: false, oauthScopes: 'mcp:read')->definitions(true), 'name');
+        self::assertContains('api_mercadolivre_shipments_pending', $read);
+        self::assertNotContains('api_mercadolivre_shipments_labels', $read);
+        self::assertNotContains('api_people_create', $read);
+
+        $write = $this->tools(apiWriteEnabled: false, oauthScopes: 'mcp:read mcp:write');
+        $names = array_column($write->definitions(true), 'name');
+        self::assertContains('api_mercadolivre_shipments_labels', $names);
+        self::assertNotContains('api_people_create', $names);
+        self::assertNotContains('api_people_delete', $names);
+
+        $schemas = array_column($write->definitions(true), 'inputSchema', 'name');
+        self::assertSame(['provider_id'], $schemas['api_mercadolivre_shipments_pending']['required']);
+        self::assertSame(['body'], $schemas['api_mercadolivre_shipments_labels']['required']);
+
+        $result = $write->call('api_mercadolivre_shipments_pending', ['provider_id' => 1], true);
+        self::assertSame(200, $result['status']);
+        $write->call('api_mercadolivre_shipments_labels',
+            ['body' => ['provider_id' => 1, 'only_unprinted' => true, 'format' => 'pdf']], true);
+        self::assertSame(
+            ['POST', '/marketplace/integrations/mercadolivre/shipments/labels', [],
+                ['provider_id' => 1, 'only_unprinted' => true, 'format' => 'pdf']],
+            $this->calls[1]
+        );
+
+        foreach ([
+            ['api_mercadolivre_shipments_pending', []],
+            ['api_mercadolivre_shipments_labels', ['body' => []]],
+            ['api_mercadolivre_shipments_labels', ['body' => ['provider_id' => 1, 'format' => 'png']]],
+            ['api_mercadolivre_shipments_labels', ['body' => ['provider_id' => 1, 'order_ids' => ['x']]]],
+            ['api_mercadolivre_shipments_labels', ['body' => ['provider_id' => 1, 'surprise' => true]]],
+        ] as [$tool, $arguments]) {
+            try {
+                $write->call($tool, $arguments, true);
+                self::fail("{$tool} accepted invalid arguments");
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        self::assertCount(2, $this->calls);
+    }
+
     public function testServedByTheMcpServer(): void
     {
         $server = new McpServerService(false, toolProviders: [$this->tools()]);
@@ -277,10 +335,14 @@ final class McpApiToolsTest extends TestCase
      * @param array<string, mixed>|null $body
      * @return array<string, mixed>
      */
+    /**
+     * @param list<string> $required
+     */
     private static function op(string $resource, string $method, string $path, bool $collection = false, string $kind = 'rest',
-        string $description = '', array $query = [], ?array $body = null, ?string $name = null): array
+        string $description = '', array $query = [], ?array $body = null, ?string $name = null,
+        array $required = [], bool $write = false): array
     {
-        $operation = compact('resource', 'method', 'path', 'collection', 'kind', 'description', 'query', 'body');
+        $operation = compact('resource', 'method', 'path', 'collection', 'kind', 'description', 'query', 'body', 'required', 'write');
         if ($name !== null) {
             $operation['name'] = $name;
         }
