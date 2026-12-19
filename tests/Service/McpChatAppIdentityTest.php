@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ControleOnline\Mcp\Tests\Service;
 
 use ControleOnline\Entity\{People, PeopleDomain, PeopleLink, Task, TaskInteration, User};
-use ControleOnline\Service\{DomainService, McpServerService, McpChatToolbox, StatusService, McpChatAppIdentity, McpChatContact, McpChatTickets, PeopleRoleCompanyScopeProvider, PeopleService};
+use ControleOnline\Service\{DomainService, McpChatCompanyChoice, McpServerService, McpChatToolbox, StatusService, McpChatAppIdentity, McpChatContact, McpChatTickets, PeopleRoleCompanyScopeProvider, PeopleService};
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\{EntityManagerInterface, EntityRepository};
 use PHPUnit\Framework\TestCase;
@@ -151,5 +151,36 @@ final class McpChatAppIdentityTest extends TestCase
         $this->identity->stamp($this->row);
         $this->task->setProvider($this->identified(new People(), 77));
         self::assertNull($this->identity->requester($this->task, 0, true));
+    }
+
+    public function testModelCannotSelectAnotherAccessibleCompanyOnItsOwn(): void
+    {
+        $this->platform->setName('Empresa Azul');
+        $second = $this->identified(new People(), 66);
+        $second->setName('Empresa Verde');
+        $second->setEnabled(true);
+        $this->link(11, $this->platform, 'employee');
+        $this->link(11, $second, 'employee');
+        $this->link(66, $this->platform, 'client');
+        $this->identity->stamp($this->row);
+        $token = new UsernamePasswordToken($this->identity->requester($this->task, 55, false, $verified), 'mcp_chat');
+        $token->setAttribute(McpChatAppIdentity::SCOPE, $this->task);
+        $this->tokens->setToken($token);
+        $companies = [$this->platform, $second];
+        self::assertTrue(McpChatCompanyChoice::needsChoice($verified->getBody()));
+        self::assertTrue(McpChatCompanyChoice::needsChoice('Quero consultar vendas por Pix de outra empresa.'));
+        self::assertFalse(McpChatCompanyChoice::needsChoice('Quantas empresas tenho?'));
+        self::assertNull(McpChatCompanyChoice::selected('Outra, diferente da Empresa Azul', $companies));
+        self::assertNull(McpChatCompanyChoice::selected('Empresa Azul ou Empresa Verde', $companies));
+        self::assertSame(66, McpChatCompanyChoice::selected('Empresa Verde', $companies));
+        $server = $this->createMock(McpServerService::class);
+        $server->expects(self::never())->method('handle');
+        $tools = new McpChatToolbox($this->createStub(EntityManagerInterface::class), $server,
+            $this->createStub(StatusService::class), contact: $this->contact);
+        $execute = $tools->executor(McpChatToolbox::CHANNEL_CUSTOMER, $this->task, $this->platform);
+        self::assertSame(McpChatCompanyChoice::QUESTION, $execute('query_business_data', ['company_id' => 66]));
+        $token->setAttribute(McpChatCompanyChoice::ATTRIBUTE, 22);
+        $this->expectException(\InvalidArgumentException::class);
+        $execute('query_business_data', ['company_id' => 66]);
     }
 }

@@ -38,8 +38,9 @@ final class McpChatAppIdentity
         }
     }
 
-    public function requester(Task $task, int $interactionId, bool $manual): ?User
+    public function requester(Task $task, int $interactionId, bool $manual, ?TaskInteration &$verified = null): ?User
     {
+        $verified = null;
         if (!$manual && $interactionId <= 0) {
             return null;
         }
@@ -59,6 +60,7 @@ final class McpChatAppIdentity
             return null;
         }
 
+        $verified = $row;
         $user->setResolvedRoles($this->roles()->getGrantedRoles($user->getPeople()));
         return $user;
     }
@@ -91,6 +93,13 @@ final class McpChatAppIdentity
     public function roles(): PeopleRoleService
     {
         return new PeopleRoleService($this->em, $this->tokens, $this->domain);
+    }
+
+    public function selectedCompany(): ?int
+    {
+        $token = $this->tokens->getToken();
+        return $token?->hasAttribute(McpChatCompanyChoice::ATTRIBUTE)
+            ? $token->getAttribute(McpChatCompanyChoice::ATTRIBUTE) : null;
     }
 
     public function current(Task $task): ?User
