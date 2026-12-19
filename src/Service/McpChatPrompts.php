@@ -68,6 +68,27 @@ class McpChatPrompts
         return trim($custom) !== '' ? $base . "\n\nInstruções da empresa:\n" . trim($custom) : $base;
     }
 
+    /**
+     * The AI put on a ticket where the customer already wrote (e.g. opened in the app) answers what they asked:
+     * it is not a first contact, so the "assign" trigger becomes a normal customer turn.
+     *
+     * @param list<TaskInteration> $rows
+     */
+    public static function effectiveTrigger(string $trigger, array $rows, Task $task): string
+    {
+        $clientId = (int) $task->getClient()?->getId();
+        if ($trigger !== 'assign' || $clientId <= 0) {
+            return $trigger;
+        }
+        foreach ($rows as $row) {
+            if ($row->getVisibility() === 'public' && (int) $row->getRegisteredBy()?->getId() === $clientId && trim((string) $row->getBody()) !== '') {
+                return 'customer';
+            }
+        }
+
+        return $trigger;
+    }
+
     public const CUSTOMER_RULES = 'Regras fixas: responda já nesta mensagem à pergunta ou ao pedido do cliente; nunca responda só '
         . 'com uma saudação ("Olá! Como posso ajudar?") quando ele já disse o que quer. Escreva só em português do Brasil, '
         . 'sem palavras ou frases em inglês, a menos que o cliente escreva inteiro em outro idioma. Cumprimente pelo primeiro '
@@ -115,9 +136,15 @@ class McpChatPrompts
 
             // The client always speaks as the user, even when the client is the company itself (its own number
             // writing in, app-community#1827): otherwise the question is taken as the AI's and dropped.
-            if ($authorId === $clientId && $clientId > 0) {
+            if ($authorId === $clientId && $clientId > 0 && !($private && $channel === McpChatToolbox::CHANNEL_CUSTOMER)) {
                 $role = 'user';
                 $content = $body;
+            } elseif ($authorId === $clientId && $clientId > 0) {
+                // A private note is never the customer speaking, even when its author is the client's own people
+                // (an employee who is also the ticket's client clicking "Acionar IA"): otherwise "[Instruções para a IA]
+                // Fazer o primeiro contato." becomes the customer's last message (Lave-Go ticket 1).
+                $role = 'user';
+                $content = "[Interno — nota] {$body}";
             } elseif (in_array($authorId, $assistantIds, true)) {
                 $role = 'assistant';
                 $content = $channel === McpChatToolbox::CHANNEL_CUSTOMER && $private ? "[Interno — nota] {$body}" : $body;

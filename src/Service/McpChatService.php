@@ -219,7 +219,10 @@ class McpChatService
         $task->setAiAgent($provider ?: 'auto');
         $this->tickets->addCustomerContacts($task);
         $instructions = trim((string) $instructions);
-        $this->toolbox->note($task, $this->currentPeople(), '[Instruções para a IA] ' . ($instructions !== '' ? $instructions : 'Fazer o primeiro contato.'));
+        $default = McpChatContact::appChannel($task)
+            ? 'Responder ao que o cliente já pediu neste chamado (aberto por ele, logado no aplicativo; não é primeiro contato).'
+            : 'Fazer o primeiro contato.';
+        $this->toolbox->note($task, $this->currentPeople(), '[Instruções para a IA] ' . ($instructions !== '' ? $instructions : $default));
         $this->enqueue($task, $company, McpChatToolbox::CHANNEL_CUSTOMER, 'assign', 0, $task->getAiAgent());
 
         return ['task_id' => (int) $task->getId(), 'ai_agent' => (string) $task->getAiAgent()];
@@ -355,7 +358,7 @@ class McpChatService
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
                         $provider,
                         $config,
-                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName)
+                        $this->prompts->system($channel, McpChatPrompts::effectiveTrigger((string) ($data['trigger'] ?? 'customer'), $history, $task), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName)
                             . ($speak ? $this->voice->prompt($company) : ''),
                         $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),

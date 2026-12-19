@@ -159,6 +159,21 @@ class McpChatInstructions
             'text' => 'Você não pode consultar dados de empresas para este contato (não há login com acesso a empresas): nunca '
                 . 'invente números.',
         ],
+        'contact.app' => [
+            'group' => 'Contato',
+            'label' => 'Chamado aberto no aplicativo (logado)',
+            'help' => 'O cliente escreveu logado no aplicativo: a identidade vem do login.',
+            'text' => 'O contato abriu este chamado logado no aplicativo, então a identidade dele já está confirmada pelo login: '
+                . 'NÃO é primeiro contato e ele NÃO é desconhecido. Nunca peça nome, e-mail, telefone, CPF/CNPJ, empresa ou '
+                . 'outros dados que estão na ficha acima; use a ficha para responder (por exemplo, as empresas que ele acessa).',
+        ],
+        'contact.app_no_data' => [
+            'group' => 'Contato',
+            'label' => 'Aplicativo, sem consulta de dados',
+            'help' => 'Chamado do aplicativo: a ficha está disponível, mas não as consultas de dados (/mcp).',
+            'text' => 'Neste chamado você não consulta números das empresas (pedidos, financeiro, relatórios): responda com a '
+                . 'ficha acima; para números, nunca invente: oriente onde ver no próprio aplicativo ou transfira para uma pessoa.',
+        ],
         'contact.unverified' => [
             'group' => 'Contato',
             'label' => 'Canal não verificado (e-mail)',
