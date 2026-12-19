@@ -189,7 +189,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         };
         $stack = new RequestStack();
         $stack->push($this->oauthRequest('mcp:read'));
-        $service = new McpServerService(false, null, null, null, [$toolProvider], $stack);
+        $service = new McpServerService(false, null, null, null, toolProviders: [$toolProvider], requestStack: $stack);
 
         $this->call($service, 'demo_write', []);
 
@@ -214,7 +214,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         $writes = $this->createStub(McpWriteOperationProviderInterface::class);
         $writes->method('write')->willReturn(['ok' => true]);
 
-        return new McpServerService(false, null, new McpBusinessTools(writeProvider: $writes, mercadoLivreProvider: $provider), null, [], $stack);
+        return new McpServerService(false, null, new McpBusinessTools(writeProvider: $writes, mercadoLivreProvider: $provider), requestStack: $stack);
     }
 
     private function oauthRequest(string $scopes): Request
