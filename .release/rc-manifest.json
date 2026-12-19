@@ -1,19 +1,12 @@
 {
-  "version": "1.0.83",
+  "version": "1.0.84",
   "rc": 1,
-  "branch": "rc/1.0.83-rc.1",
-  "baseMaster": "89bd2a96d2dae792a4892b5a66db26b86b71501e",
-  "baseTag": "v1.0.82",
-  "tasks": [
-    399
-  ],
-  "taskRepository": "ControleOnline/api-platform-integration",
+  "branch": "rc/1.0.84-rc.1",
+  "baseMaster": "d2a61cdb25cf4171885d517753ad4bbad9ea2ec3",
+  "baseTag": "v1.0.83",
+  "tasks": [1768],
+  "taskRepository": "ControleOnline/app-community",
   "frozen": true,
-  "repositories": {
-    "ControleOnline/api-platform-mcp": "d03dfa93aa776363415f761816a10495c3f467cb",
-    "ControleOnline/api-platform-integration": "758728a8383d1f8a80c221a6d4b02ae46ebfeaf4"
-  },
-  "validation": {
-    "rc1": "Tools MCP mercadolivre_get_item_clips (leitura) e mercadolivre_upload_item_clip (escrita, mcp:write, video_base64 max 16 MB, .mp4/.mov/.mpeg/.avi) + interface McpMercadoLivreProviderInterface getItemClips/uploadItemClip (api-platform-integration#399). PR #240 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 15/15, McpServerServiceTest 14/14. Delta cherry-picked sobre master. Par obrigatorio com api-platform-integration 1.0.96."
-  }
+  "repositories": {"ControleOnline/api-platform-mcp": "3e3a684f074f8145bd7bc4a825344bca368e3808"},
+  "validation": {"rc1": "Restore only #1768 on current master. Same patch-id as #229. 196 tests including two local queue simulations, 1033 assertions."}
 }
