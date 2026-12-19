@@ -220,9 +220,9 @@ class McpChatToolbox
     }
 
     /**
-     * A tool that declares itself as not read-only (MCP annotation readOnlyHint: false, e.g. the api_* create/update/
-     * delete of api-community#549) is never offered to nor run by the chat: a prompt injection must not become a
-     * mutation of arbitrary API data. Those tools stay on the authenticated /mcp endpoint only.
+     * A tool that declares itself as not read-only (MCP annotation readOnlyHint: false, e.g. the api_* mutations
+     * of api-community#549) is never offered to nor run by the chat: a prompt injection must not become a mutation
+     * of API data (including printing shipping labels). Those tools stay on the authenticated /mcp endpoint only.
      *
      * @param array<string, mixed> $tool
      */

@@ -1,18 +1,18 @@
 {
-  "version": "1.0.80",
+  "version": "1.0.82",
   "rc": 1,
-  "branch": "rc/1.0.80-rc.1",
-  "baseMaster": "48fc6136c6a620126a4bebb167e5a2a242f92940",
-  "baseTag": "v1.0.77",
+  "branch": "rc/1.0.82-rc.1",
+  "baseMaster": "e6eac95697508e1572ee1d62f00e72faf584e869",
+  "baseTag": "v1.0.81",
   "tasks": [
-    230
+    237
   ],
   "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "65a73a72b3f89ad7f40b4e2ccb8678813309a814"
+    "ControleOnline/api-platform-mcp": "dca19bf26aa04c776bc206ac159db47901b660a8"
   },
   "validation": {
-    "rc1": "api-platform-mcp#230: tools Mercado Livre de escrita (create/update/description/status/sync/category_attributes) e gate mcp:write via oauth_scopes; corrige roteamento search_orders/import_orders. Delta task-230 cherry-picked sobre master. McpMercadoLivreToolsTest 12 OK + McpServerServiceTest OK; merge com dev testado 26/26."
+    "rc1": "mercadolivre_create_item aceita family_name sem title e remove title com family_name (user product MLB3843). PR #238 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 14/14. Delta task-237 cherry-picked sobre master."
   }
 }
