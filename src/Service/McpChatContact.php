@@ -111,6 +111,19 @@ class McpChatContact
         return $phone;
     }
 
+    /**
+     * Ticket opened by the customer inside the app (McpChatTickets::open / escalate from /ai): the customer was
+     * logged in when writing, so who they are is known from the login. They must never be treated as a first
+     * contact nor asked again for data already in their record (Lave-Go ticket 1).
+     */
+    public static function appChannel(Task $task): bool
+    {
+        $announce = $task->getAnnounce(true);
+
+        return is_array($announce) && array_is_list($announce)
+            && array_intersect([McpChatTickets::VIA_APP, McpChatTickets::VIA_AI], $announce) !== [];
+    }
+
     /** The user the read-only /mcp tools run as: the contact's own login, with companies, on a verified channel. */
     public function dataUser(Task $task): ?User
     {
@@ -149,7 +162,7 @@ class McpChatContact
         }
         $texts = $this->instructions?->texts($task->getProvider()) ?? McpChatInstructions::defaults();
 
-        return self::describe($profile, $this->dataUser($task) !== null, self::verifiedChannel($task), $texts);
+        return self::describe($profile, $this->dataUser($task) !== null, self::verifiedChannel($task), $texts, self::appChannel($task));
     }
 
     /**
@@ -158,9 +171,13 @@ class McpChatContact
      * @param array<string, mixed> $profile
      * @param array<string, string>|null $texts
      */
-    public static function describe(array $profile, bool $dataAccess, bool $verified, ?array $texts = null): string
+    public static function describe(array $profile, bool $dataAccess, bool $verified, ?array $texts = null, bool $app = false): string
     {
-        $texts ??= McpChatInstructions::defaults();
+        $texts = array_merge(McpChatInstructions::defaults(), $texts ?? []);
+        // Logged in the app: the login is the identification, even before the team links a company.
+        if ($app && !empty($profile['has_login'])) {
+            $profile['status'] = 'identified';
+        }
         $lines = ["Contato (people_id {$profile['id']}): " . ($profile['name'] !== '' ? $profile['name'] : 'sem nome') . '.'];
         foreach (['emails' => 'E-mails', 'phones' => 'Telefones', 'documents' => 'Documentos'] as $key => $label) {
             if ($profile[$key] !== []) {
@@ -184,8 +201,13 @@ class McpChatContact
             default => $texts['contact.unknown'],
         };
 
+        if ($app && $profile['status'] === 'identified') {
+            $lines[] = $texts['contact.app'];
+        }
         if ($dataAccess) {
             $lines[] = McpChatInstructions::fill($texts['contact.data'], ['ferramentas' => implode(', ', self::DATA_TOOLS)]);
+        } elseif ($app && $profile['status'] === 'identified') {
+            $lines[] = $texts['contact.app_no_data'];
         } elseif ($profile['status'] === 'identified') {
             $lines[] = $verified ? $texts['contact.no_data'] : $texts['contact.unverified'];
         }

@@ -68,6 +68,36 @@ final class McpChatContactTest extends TestCase
         self::assertStringNotContainsString('query_business_data', $text);
     }
 
+    public function testTicketOpenedInTheAppIsAnAuthenticatedChannel(): void
+    {
+        self::assertTrue(McpChatContact::appChannel($this->task(['via:app'])));
+        self::assertTrue(McpChatContact::appChannel($this->task(['via:ai'])));
+        self::assertFalse(McpChatContact::appChannel($this->task(['5511999990000', 'conn:1'])));
+        self::assertFalse(McpChatContact::appChannel($this->task([])));
+    }
+
+    /** Lave-Go ticket 1: a logged-in customer asked in the app and the AI asked for CNPJ / e-mail again. */
+    public function testLoggedInAppContactIsNeverAskedForRegisteredData(): void
+    {
+        $profile = $this->profile('identified', [['id' => 7, 'name' => 'Alemac', 'link' => 'franchisee']], true);
+        $text = McpChatContact::describe($profile, false, false, null, true);
+
+        self::assertStringContainsString('Situação: IDENTIFICADO', $text);
+        self::assertStringContainsString('Alemac (company_id 7, franchisee)', $text);
+        self::assertStringContainsString('NÃO é primeiro contato', $text);
+        self::assertStringContainsString('Nunca peça', $text);
+        self::assertStringNotContainsString('não é verificado', $text);
+        self::assertStringNotContainsString('NÃO IDENTIFICADO', $text);
+    }
+
+    public function testLoginInTheAppIdentifiesEvenWithoutALinkedCompany(): void
+    {
+        $profile = $this->profile('pre_registered', [], true);
+
+        self::assertStringContainsString('Situação: IDENTIFICADO', McpChatContact::describe($profile, false, false, null, true));
+        self::assertStringContainsString('PRÉ-CADASTRADO', McpChatContact::describe($profile, false, false));
+    }
+
     public function testRegisterSavesOwnDataAndNeverLinksTheCompany(): void
     {
         $client = $this->client();

@@ -57,6 +57,27 @@ final class McpChatPromptsTest extends TestCase
         self::assertSame('[Interno] Continue o atendimento.', $history[5]['content']);
     }
 
+    /** Lave-Go ticket 1: the client (also an employee) put the AI on; his private note is not his question. */
+    public function testPrivateNoteByTheClientIsNeverTheCustomerSpeaking(): void
+    {
+        $company = $this->people(3);
+        $client = $this->people(14, 'Cliente');
+        $task = $this->createStub(Task::class);
+        $task->method('getClient')->willReturn($client);
+        $rows = [
+            $this->row($client, 'Quais as minhas empresas?', 'public'),
+            $this->row($client, '[Instruções para a IA] Fazer o primeiro contato.', 'private'),
+        ];
+
+        $history = (new McpChatPrompts())->history($rows, $company, $task, McpChatToolbox::CHANNEL_CUSTOMER);
+
+        self::assertSame('Quais as minhas empresas?', $history[0]['content']);
+        self::assertSame('[Interno — nota] [Instruções para a IA] Fazer o primeiro contato.', $history[1]['content']);
+        self::assertSame('customer', McpChatPrompts::effectiveTrigger('assign', $rows, $task));
+        self::assertSame('assign', McpChatPrompts::effectiveTrigger('assign', [$rows[1]], $task));
+        self::assertSame('customer', McpChatPrompts::effectiveTrigger('customer', [], $task));
+    }
+
     /** The company's own number writing in: the client is the company and its question still reaches the AI (#1827). */
     public function testTheCompanyAsClientSpeaksAsTheUser(): void
     {
