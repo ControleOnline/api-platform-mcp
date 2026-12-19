@@ -136,7 +136,7 @@ class McpChatToolbox
             }
             // Pre-registration only for contacts still being identified: never on an identified contact
             // nor on the super admin, whose messages may quote third parties (app-community#1797).
-            if ($this->contact !== null && $task !== null && !$superAdmin
+            if ($this->contact !== null && $task !== null && !$superAdmin && !McpChatAppIdentity::isApp($task)
                 && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified') {
                 $tools[] = $this->registerDefinition();
             }
@@ -241,7 +241,8 @@ class McpChatToolbox
             if ($channel === self::CHANNEL_CUSTOMER) {
                 return match (true) {
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
-                    in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
+                    in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null
+                        => $this->customerData($task, $name, $args),
                     // Super admin: any tool the MCP lists for him; the MCP checks his role again on the call.
                     $this->contact?->superAdmin($task) !== null && in_array($name, array_column($this->mcpTools(), 'name'), true)
                         => $this->callMcp($name, $name === McpChatAdminTools::CREATE_TICKET && $task->getId()
@@ -346,6 +347,28 @@ class McpChatToolbox
 
         return 'OK: ' . ($result['saved'] !== [] ? 'saved ' . implode(', ', $result['saved']) : 'nothing new saved on the contact')
             . '; the team was notified to validate the company. Do not promise access to company data.';
+    }
+
+    private function customerData(Task $task, string $name, array $args): string
+    {
+        if ($name === 'query_business_data' && McpChatAppIdentity::isApp($task)) {
+            $ids = array_column($this->contact->profile($task)['companies'] ?? [], 'id');
+            $choice = $this->contact->selectedCompany();
+            if (count($ids) > 1 && $choice === null) {
+                return McpChatCompanyChoice::QUESTION;
+            }
+            $choice ??= $ids[0] ?? null;
+            $args['company_id'] ??= $choice;
+            if ($args['company_id'] !== $choice || !in_array($choice, $ids, true)) {
+                throw new \InvalidArgumentException('Company not available to this requester');
+            }
+            if (array_diff(array_keys($args), ['dataset', 'company_id', 'from', 'to', 'company_role',
+                'record_id', 'aggregate', 'group_by', 'limit', 'offset'])) {
+                return 'Filtro indisponível. Não use totais sem o filtro solicitado.';
+            }
+        }
+
+        return $this->callMcp($name, $args);
     }
 
     /**
