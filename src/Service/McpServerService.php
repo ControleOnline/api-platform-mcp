@@ -208,6 +208,11 @@ class McpServerService
             // A tool error (not a JSON-RPC/HTTP error) keeps the MCP session alive.
             return $this->missingWriteScope((string) $name);
         }
+        // Every listed Mercado Livre tool is routed here (search_orders/import_orders and the
+        // listing writes were listed but fell into "Unknown tool" before).
+        if (in_array($name, McpBusinessTools::mercadoLivreToolNames(), true) && $this->businessTools?->canMercadoLivre()) {
+            return $this->jsonToolResult($this->businessTools->call((string) $name, $arguments));
+        }
 
         $provider = $this->providerOf((string) $name);
         if ($provider !== null) {
@@ -233,13 +238,7 @@ class McpServerService
             ];
         }
 
-        // Every listed Mercado Livre tool is routed here (search_orders/import_orders and the
-        // listing writes were listed but fell into "Unknown tool" before).
-        $content = in_array($name, McpBusinessTools::mercadoLivreToolNames(), true) && $this->businessTools?->canMercadoLivre()
-            ? $this->businessTools->call((string) $name, $arguments)
-            : null;
-
-        $content ??= match ($name) {
+        $content = match ($name) {
             'health_check' => [
                 'status' => 'ok',
                 'server' => self::SERVER_NAME,
@@ -288,6 +287,18 @@ class McpServerService
         $scopes = preg_split('/\\s+/', trim((string) $request->attributes->get(self::OAUTH_SCOPES_ATTRIBUTE))) ?: [];
 
         return in_array(self::WRITE_SCOPE, $scopes, true);
+    }
+
+    /** @return array{content: list<array{type: string, text: string}>, isError: bool} */
+    private function jsonToolResult(mixed $content): array
+    {
+        return [
+            'content' => [[
+                'type' => 'text',
+                'text' => json_encode($content, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ]],
+            'isError' => false,
+        ];
     }
 
     /** @return array{content: list<array{type: string, text: string}>, isError: bool} */
