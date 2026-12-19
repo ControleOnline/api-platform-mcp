@@ -394,6 +394,12 @@ final class McpServerServiceTest extends TestCase
             public function searchOrders(int $companyId, int $offset = 0, int $limit = 50, ?string $status = null): array { return ['company_id' => $companyId, 'results' => []]; }
             public function importOrders(int $companyId, int $limit = 20, ?string $status = null): array { return ['company_id' => $companyId, 'imported' => 0]; }
             public function importProducts(int $companyId, int $showcaseId, int $limit = 50): array { return ['company_id' => $companyId, 'showcase_id' => $showcaseId]; }
+            public function getCategoryAttributes(int $companyId, string $categoryId): array { return []; }
+            public function createItem(int $companyId, array $item, bool $validateOnly = false, bool $pauseAfterCreate = true): array { return []; }
+            public function updateItem(int $companyId, string $itemId, array $fields): array { return []; }
+            public function updateItemDescription(int $companyId, string $itemId, string $plainText): array { return []; }
+            public function updateItemStatus(int $companyId, string $itemId, string $status): array { return []; }
+            public function syncItem(int $companyId, string $itemId): array { return []; }
         };
         $tools = new \ControleOnline\Service\McpBusinessTools(mercadoLivreProvider: $provider);
         $service = new McpServerService(true, null, $tools);

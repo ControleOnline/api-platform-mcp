@@ -16,4 +16,32 @@ interface McpMercadoLivreProviderInterface
     public function searchOrders(int $companyId, int $offset = 0, int $limit = 50, ?string $status = null): array;
     public function importOrders(int $companyId, int $limit = 20, ?string $status = null): array;
     public function importProducts(int $companyId, int $showcaseId, int $limit = 50): array;
+
+    /** GET /categories/{id}/attributes */
+    public function getCategoryAttributes(int $companyId, string $categoryId): array;
+
+    /**
+     * POST /items (or POST /items/validate when $validateOnly). With
+     * $pauseAfterCreate the new listing is paused right away and the final
+     * status is reported. Must refuse duplicates by seller_custom_field (SKU).
+     *
+     * @param array<string, mixed> $item
+     */
+    public function createItem(int $companyId, array $item, bool $validateOnly = false, bool $pauseAfterCreate = true): array;
+
+    /**
+     * PUT /items/{id} with only the given fields.
+     *
+     * @param array<string, mixed> $fields
+     */
+    public function updateItem(int $companyId, string $itemId, array $fields): array;
+
+    /** PUT /items/{id}/description */
+    public function updateItemDescription(int $companyId, string $itemId, string $plainText): array;
+
+    /** active | paused | closed */
+    public function updateItemStatus(int $companyId, string $itemId, string $status): array;
+
+    /** Pushes stock/price of the linked local product to the listing (existing integration sync). */
+    public function syncItem(int $companyId, string $itemId): array;
 }
