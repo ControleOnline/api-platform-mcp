@@ -38,7 +38,9 @@ class McpTrelloTools implements McpToolProviderInterface
         $card = ['card_id' => $id('card')];
         $specs = [
             ['trello_status', 'Trello connection of the company (connected member, open/reopen lists). Never returns tokens.', [], []],
-            ['trello_connect_url', 'Link the user opens to connect (or reconnect) the company Trello through the "Controle Online" Trello app.', [], []],
+            ['trello_connect_url', 'Link the user opens to connect (or reconnect) the company Trello through the "Controle Online" Trello app. Single use; afterwards call trello_confirm_connection.', [], []],
+            ['trello_confirm_connection', 'Activates the Trello account authorized through your latest trello_connect_url. Name the Trello username shown as pending in trello_status.',
+                ['member' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 100, 'description' => 'Trello username you expect to have connected.']], ['member']],
             ['trello_boards', 'Open Trello boards of the connected member.', [], []],
             ['trello_board', 'One board with its open lists (columns) and labels.', ['board_id' => $id('board')], ['board_id']],
             ['trello_cards', 'Open cards of a list (list_id) or of a whole board (board_id).', ['board_id' => $id('board'), 'list_id' => $id('list')], []],
@@ -74,7 +76,8 @@ class McpTrelloTools implements McpToolProviderInterface
 
         return match ($name) {
             'trello_status' => $this->status($company),
-            'trello_connect_url' => ['url' => $this->trello->authorizeUrl((int) $company->getId(), (int) $this->roles->getCurrentPeople()?->getId())],
+            'trello_connect_url' => ['url' => $this->trello->authorizeUrl($company, (int) $this->roles->getCurrentPeople()?->getId())],
+            'trello_confirm_connection' => ['connected' => true, 'member' => $this->trello->confirm($company, (int) $this->roles->getCurrentPeople()?->getId(), self::text($a, 'member', 100))],
             'trello_boards' => array_map(self::board(...), (array) $this->trello->call($company, 'GET', '/members/me/boards', ['filter' => 'open', 'fields' => 'name,shortUrl,closed'])),
             'trello_board' => $this->boardDetail($company, self::id($a, 'board_id')),
             'trello_cards' => $this->cards($company, $a),
@@ -120,13 +123,17 @@ class McpTrelloTools implements McpToolProviderInterface
     {
         $credentials = $this->trello->credentials($company);
         $settings = $credentials['settings'] ?? [];
+        $raw = $this->trello->settings($company);
 
+        // The webhook URL is not returned: its key is the secret that ties the webhook to the company.
         return [
             'connected' => $credentials !== null,
             'member' => $settings['MEMBER'] ?? null,
+            'pending_member' => ($raw['PENDING_TOKEN'] ?? '') !== '' ? ($raw['PENDING_MEMBER'] ?? null) : null,
+            'pending_started_by_you' => ($raw['PENDING_TOKEN'] ?? '') !== '' && (int) ($raw['PENDING_PEOPLE'] ?? 0) === (int) $this->roles->getCurrentPeople()?->getId(),
             'open_list' => McpTrelloWebhook::openList($settings),
             'reopen_list' => McpTrelloWebhook::reopenList($settings),
-            'webhook_url' => McpTrelloClient::webhookUrl((int) $company->getId()),
+            'webhook_boards' => McpTrelloClient::boards($settings),
         ];
     }
 
@@ -214,13 +221,17 @@ class McpTrelloTools implements McpToolProviderInterface
     private function registerWebhook(People $company, string $boardId): array
     {
         $hook = (array) $this->trello->call($company, 'POST', '/webhooks', [], [
-            'callbackURL' => McpTrelloClient::webhookUrl((int) $company->getId()),
+            'callbackURL' => McpTrelloClient::webhookUrl((int) $company->getId(), $this->trello->webhookKey($company)),
             'idModel' => $boardId,
             'description' => 'Controle Online',
         ]);
-        $this->trello->save($company, ['BOARD' => $boardId, 'WEBHOOK' => (string) ($hook['id'] ?? '')]);
+        // Events are accepted only from the boards saved here (McpTrelloWebhook::authorized).
+        $boards = McpTrelloClient::boards($this->trello->settings($company));
+        $boards = array_values(array_unique([...$boards, $boardId]));
+        $this->trello->save($company, ['BOARD' => $boardId, 'BOARDS' => implode(',', $boards), 'WEBHOOK' => (string) ($hook['id'] ?? '')]);
 
-        return ['id' => $hook['id'] ?? null, 'board_id' => $boardId, 'active' => $hook['active'] ?? null, 'callback_url' => $hook['callbackURL'] ?? null];
+        // The callback URL is not echoed: its key is a per-company secret.
+        return ['id' => $hook['id'] ?? null, 'board_id' => $boardId, 'active' => $hook['active'] ?? null, 'boards' => $boards];
     }
 
     /** @param array<string, mixed> $a */
