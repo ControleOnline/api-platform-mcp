@@ -19,6 +19,9 @@ use Doctrine\ORM\EntityManagerInterface;
  * - any other event becomes a private note on the linked task and a notification to its responsible.
  *
  * The card is linked to the task by the marker "[trello:<card id>]" in the first note of the task.
+ *
+ * Only events of a company that connected Trello, sent to its secret webhook key and coming from one of its
+ * registered boards are applied (authorized()); everything else is ignored.
  */
 class McpTrelloWebhook
 {
@@ -96,14 +99,47 @@ class McpTrelloWebhook
     }
 
     /**
+     * Whether a validly signed event really belongs to the company (pure: no I/O). Trello signs with the app secret
+     * shared by every company, so the signature does not tell which company registered the webhook.
+     *
+     * @param array<string, string> $settings company "TRELLO" config
+     * @param array<string, mixed> $payload
+     */
+    public static function authorized(array $settings, array $payload, string $hookKey): bool
+    {
+        if (!McpTrelloClient::validHookKey($settings['WEBHOOK_KEY'] ?? '', $hookKey)) {
+            return false;
+        }
+        $boards = McpTrelloClient::boards($settings);
+        $ids = array_filter([
+            is_array($payload['model'] ?? null) ? (string) ($payload['model']['id'] ?? '') : '',
+            is_array($payload['action']['data']['board'] ?? null) ? (string) ($payload['action']['data']['board']['id'] ?? '') : '',
+        ], static fn (string $id) => $id !== '');
+        if ($boards === [] || $ids === []) {
+            return false;
+        }
+        foreach ($ids as $id) {
+            if (!in_array($id, $boards, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Applies the action to the company.
      *
      * @param array<string, mixed> $payload
      * @return array{action: string, task_id?: int}
      */
-    public function handle(People $company, array $payload): array
+    public function handle(People $company, array $payload, string $hookKey = ''): array
     {
-        $settings = $this->trello->credentials($company)['settings'] ?? [];
+        $credentials = $this->trello->credentials($company);
+        if ($credentials === null || !self::authorized($credentials['settings'], $payload, $hookKey)) {
+            return ['action' => 'ignore'];
+        }
+        $settings = $credentials['settings'];
         $decision = self::decide($payload, $settings);
         if ($decision['action'] === 'ignore') {
             return ['action' => 'ignore'];
