@@ -32,6 +32,7 @@ class McpChatContact
         private readonly PeopleRoleService $roles,
         private readonly PeopleService $people,
         private readonly ?McpChatInstructions $instructions = null,
+        private readonly ?McpChatAppIdentity $appIdentity = null,
     ) {
     }
 
@@ -47,7 +48,9 @@ class McpChatContact
         }
 
         $companies = [];
-        foreach ($this->roles->getAccessibleLinksForPeople($client) as $link) {
+        $app = McpChatAppIdentity::isApp($task);
+        $roles = $app ? $this->appIdentity?->roles() : $this->roles;
+        foreach ($roles?->getAccessibleLinksForPeople($client) ?? [] as $link) {
             $company = $link->getCompany();
             if ($company instanceof People && !isset($companies[$company->getId()])) {
                 $companies[$company->getId()] = [
@@ -77,7 +80,7 @@ class McpChatContact
             'status' => self::status($hasLogin, $companies !== [], $emails !== [] || $documents !== []),
             'has_login' => $hasLogin,
             // Platform super admin (owner of the main company): any company's data, app-community#1778.
-            'super_admin' => $hasLogin && $this->roles->isSuperAdmin($client),
+            'super_admin' => !$app && $hasLogin && $this->roles->isSuperAdmin($client),
             'emails' => $emails,
             'phones' => $phones,
             'documents' => $documents,
@@ -97,6 +100,9 @@ class McpChatContact
     /** WhatsApp (destination is a number confirmed by Meta); not e-mail, whose sender can be forged. */
     public static function verifiedChannel(Task $task): bool
     {
+        if (McpChatAppIdentity::isApp($task)) {
+            return false;
+        }
         $phone = false;
         foreach ((array) $task->getAnnounce(true) as $destination) {
             if (!is_string($destination) || str_starts_with($destination, TaskInterationService::CONNECTION_MARKER)) {
@@ -115,6 +121,9 @@ class McpChatContact
     public function dataUser(Task $task): ?User
     {
         $client = $task->getClient();
+        if (McpChatAppIdentity::isApp($task)) {
+            return $this->appIdentity?->current($task);
+        }
         if (!$client instanceof People || !self::verifiedChannel($task)) {
             return null;
         }
@@ -133,7 +142,7 @@ class McpChatContact
     public function superAdmin(Task $task): ?People
     {
         $client = $task->getClient();
-        if (!$client instanceof People || $this->dataUser($task) === null) {
+        if (McpChatAppIdentity::isApp($task) || !$client instanceof People || $this->dataUser($task) === null) {
             return null;
         }
 
@@ -143,6 +152,18 @@ class McpChatContact
     /** Context block for the system prompt. */
     public function prompt(Task $task): string
     {
+        if (McpChatAppIdentity::isApp($task)) {
+            if ($this->dataUser($task) === null) {
+                return 'Solicitação pelo aplicativo. Sem acesso confirmado a empresas nesta sessão. Não peça pré-cadastro, documentos ou e-mail. Não informe dados de empresas.';
+            }
+            $companies = $this->profile($task)['companies'] ?? [];
+            $names = array_map(static fn (array $c): string => "{$c['name']} (company_id {$c['id']})", $companies);
+            return 'Solicitante autenticado no aplicativo. Não repita identificação ou pré-cadastro. Empresas acessíveis: '
+                . implode(', ', $names) . '. Se houver ambiguidade, pergunte qual empresa antes de consultar. '
+                . 'Use apenas list_my_companies, list_query_datasets e query_business_data para dados reais. '
+                . 'Se faltar permissão, filtro ou disponibilidade, explique a limitação específica. '
+                . 'Vendas não têm filtro por meio de pagamento. Nunca apresente o total geral como vendas por Pix.';
+        }
         $profile = $this->profile($task);
         if ($profile === null) {
             return 'Contato: não identificado (o chamado não tem cliente).';
