@@ -233,7 +233,13 @@ class McpServerService
             ];
         }
 
-        $content = match ($name) {
+        // Every listed Mercado Livre tool is routed here (search_orders/import_orders and the
+        // listing writes were listed but fell into "Unknown tool" before).
+        $content = in_array($name, McpBusinessTools::mercadoLivreToolNames(), true) && $this->businessTools?->canMercadoLivre()
+            ? $this->businessTools->call((string) $name, $arguments)
+            : null;
+
+        $content ??= match ($name) {
             'health_check' => [
                 'status' => 'ok',
                 'server' => self::SERVER_NAME,
@@ -244,11 +250,13 @@ class McpServerService
             'list_my_companies' => $this->listMyCompanies(),
             'list_query_datasets', 'query_business_data', 'write_business_data',
             'linkedin_status', 'linkedin_create_post', 'linkedin_capabilities', 'linkedin_get_profile',
-            'linkedin_list_organizations', 'linkedin_create_organization_post' => $this->businessTools?->call((string) $name, $arguments)
+            'linkedin_list_organizations', 'linkedin_create_organization_post',
+            'mercadolivre_status', 'mercadolivre_get_current_user', 'mercadolivre_search_items',
+            'mercadolivre_get_item', 'mercadolivre_get_item_description', 'mercadolivre_get_category',
+            'mercadolivre_get_order', 'mercadolivre_import_products' => $this->businessTools?->call((string) $name, $arguments)
                 ?? throw new \RuntimeException('Business data tools are not configured'),
             'list_capabilities' => $this->discovery(),
-            default => (in_array($name, McpBusinessTools::mercadoLivreToolNames(), true) && $this->businessTools?->canMercadoLivre())
-                || (in_array($name, McpBusinessTools::amazonToolNames(), true) && $this->businessTools?->canAmazon())
+            default => (in_array($name, McpBusinessTools::amazonToolNames(), true) && $this->businessTools?->canAmazon())
                 || (in_array($name, McpBusinessTools::shopeeToolNames(), true) && $this->businessTools?->canShopee())
                 ? $this->businessTools->call((string) $name, $arguments)
                 : throw new \InvalidArgumentException("Unknown tool: {$name}"),
