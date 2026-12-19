@@ -1,18 +1,14 @@
 {
-  "version": "1.0.77",
+  "version": "1.0.79",
   "rc": 1,
-  "branch": "rc/1.0.77-rc.1",
-  "baseMaster": "00e9baebbf3ccbdafedede400159b3d0041b6365",
-  "baseTag": "v1.0.76",
-  "tasks": [
-    214
-  ],
-  "taskRepository": "ControleOnline/api-platform-mcp",
+  "branch": "rc/1.0.79-rc.1",
+  "baseMaster": "48fc6136c6a620126a4bebb167e5a2a242f92940",
+  "baseTag": "v1.0.77",
+  "tasks": [1768],
+  "taskRepository": "ControleOnline/app-community",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "04cee93021d62b3b2e802bb0353fe66f504ccbc2"
+    "ControleOnline/api-platform-mcp": "3b39e5c6a1bede7abbc396776c450eda86f9a549"
   },
-  "validation": {
-    "rc1": "IA #214: encerra na confirmacao do cliente, mesmo assunto reabre/continua e assunto novo cria; IA reassume chamado pendente com humano (tempo/mensagens configuraveis) e push de escalonamento com link. Delta unico task-214 sobre master."
-  }
+  "validation": {"rc1": "Authenticated support identity. 151 service tests, 653 assertions."}
 }
