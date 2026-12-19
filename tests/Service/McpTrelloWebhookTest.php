@@ -69,6 +69,45 @@ final class McpTrelloWebhookTest extends TestCase
         self::assertSame(['action' => 'ignore'], McpTrelloWebhook::decide($bad));
     }
 
+    private const BOARD = '7b1a2b3c4d5e6f7a8b9c0d1e';
+    private const OTHER = '8c1a2b3c4d5e6f7a8b9c0d1e';
+    private const KEY = '0123456789abcdef0123456789abcdef0123456789abcdef';
+
+    private static function boardEvent(string $board): array
+    {
+        $event = self::event('createCard', ['list' => ['name' => 'Ready'], 'board' => ['id' => $board]]);
+
+        return $event + ['model' => ['id' => $board]];
+    }
+
+    public function testEventOfRegisteredBoardWithCompanyKeyIsAuthorized(): void
+    {
+        self::assertTrue(McpTrelloWebhook::authorized(['WEBHOOK_KEY' => self::KEY, 'BOARDS' => self::OTHER . ',' . self::BOARD], self::boardEvent(self::BOARD), self::KEY));
+        // BOARD alone (saved before BOARDS existed) is also honoured.
+        self::assertTrue(McpTrelloWebhook::authorized(['WEBHOOK_KEY' => self::KEY, 'BOARD' => self::BOARD], self::boardEvent(self::BOARD), self::KEY));
+    }
+
+    public function testSignedEventFromAnotherBoardIsNotAuthorized(): void
+    {
+        $settings = ['WEBHOOK_KEY' => self::KEY, 'BOARDS' => self::BOARD];
+
+        self::assertFalse(McpTrelloWebhook::authorized($settings, self::boardEvent(self::OTHER), self::KEY));
+        $mixed = self::boardEvent(self::BOARD);
+        $mixed['action']['data']['board']['id'] = self::OTHER;
+        self::assertFalse(McpTrelloWebhook::authorized($settings, $mixed, self::KEY));
+        self::assertFalse(McpTrelloWebhook::authorized($settings, self::event('createCard', ['list' => ['name' => 'Ready']]), self::KEY), 'event without board');
+    }
+
+    public function testWrongMissingOrUnregisteredWebhookKeyIsNotAuthorized(): void
+    {
+        $event = self::boardEvent(self::BOARD);
+
+        self::assertFalse(McpTrelloWebhook::authorized(['WEBHOOK_KEY' => self::KEY, 'BOARDS' => self::BOARD], $event, ''));
+        self::assertFalse(McpTrelloWebhook::authorized(['WEBHOOK_KEY' => self::KEY, 'BOARDS' => self::BOARD], $event, strrev(self::KEY)));
+        self::assertFalse(McpTrelloWebhook::authorized(['BOARDS' => self::BOARD], $event, ''), 'company never registered a webhook');
+        self::assertFalse(McpTrelloWebhook::authorized(['WEBHOOK_KEY' => self::KEY], $event, self::KEY), 'company without boards');
+    }
+
     public function testMaliciousShortLinkIsNotTurnedIntoLink(): void
     {
         $event = self::event('commentCard', ['text' => 'x']);
