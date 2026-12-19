@@ -1,18 +1,18 @@
 {
-  "version": "1.0.80",
+  "version": "1.0.81",
   "rc": 1,
-  "branch": "rc/1.0.80-rc.1",
-  "baseMaster": "48fc6136c6a620126a4bebb167e5a2a242f92940",
-  "baseTag": "v1.0.77",
+  "branch": "rc/1.0.81-rc.1",
+  "baseMaster": "5dd315fd83bbde68e0f168c4e819de985442bbfb",
+  "baseTag": "v1.0.80",
   "tasks": [
-    230
+    549
   ],
-  "taskRepository": "ControleOnline/api-platform-mcp",
+  "taskRepository": "ControleOnline/api-community",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "65a73a72b3f89ad7f40b4e2ccb8678813309a814"
+    "ControleOnline/api-platform-mcp": "ab1ba5702a112074071cf8dbbc78ec1d4b34f41f"
   },
   "validation": {
-    "rc1": "api-platform-mcp#230: tools Mercado Livre de escrita (create/update/description/status/sync/category_attributes) e gate mcp:write via oauth_scopes; corrige roteamento search_orders/import_orders. Delta task-230 cherry-picked sobre master. McpMercadoLivreToolsTest 12 OK + McpServerServiceTest OK; merge com dev testado 26/26."
+    "rc1": "api_list + custom standalone + etiquetas ML write least-privilege. PR #234 mergeado em dev (source-policy verde). Suite 213/213 com autoloader do app + src local; focados 39/39."
   }
 }

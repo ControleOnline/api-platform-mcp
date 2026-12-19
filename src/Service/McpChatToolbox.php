@@ -199,7 +199,7 @@ class McpChatToolbox
         foreach ((array) ($listed['result']['tools'] ?? []) as $tool) {
             $name = (string) ($tool['name'] ?? '');
             if ($name === '' || in_array($name, self::BLOCKED_TOOLS, true) || in_array($name, $except, true)
-                || ($only !== null && !in_array($name, $only, true))) {
+                || self::mutating($tool) || ($only !== null && !in_array($name, $only, true))) {
                 continue;
             }
             $schema = is_array($tool['inputSchema'] ?? null)
@@ -217,6 +217,32 @@ class McpChatToolbox
         }
 
         return $tools;
+    }
+
+    /**
+     * A tool that declares itself as not read-only (MCP annotation readOnlyHint: false, e.g. the api_* mutations
+     * of api-community#549) is never offered to nor run by the chat: a prompt injection must not become a mutation
+     * of API data (including printing shipping labels). Those tools stay on the authenticated /mcp endpoint only.
+     *
+     * @param array<string, mixed> $tool
+     */
+    private static function mutating(array $tool): bool
+    {
+        return is_array($tool['annotations'] ?? null) && ($tool['annotations']['readOnlyHint'] ?? null) === false;
+    }
+
+    /** @return list<string> names of the mutating tools the MCP lists now */
+    private function mutatingTools(): array
+    {
+        $listed = $this->mcpServer->handle(['jsonrpc' => '2.0', 'id' => 'tools', 'method' => 'tools/list']);
+        $names = [];
+        foreach ((array) ($listed['result']['tools'] ?? []) as $tool) {
+            if (is_array($tool) && self::mutating($tool)) {
+                $names[] = (string) ($tool['name'] ?? '');
+            }
+        }
+
+        return $names;
     }
 
     /** @return callable(string, array<string, mixed>): string */
@@ -249,7 +275,7 @@ class McpChatToolbox
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
                 };
             }
-            if (in_array($name, self::BLOCKED_TOOLS, true)) {
+            if (in_array($name, self::BLOCKED_TOOLS, true) || in_array($name, $this->mutatingTools(), true)) {
                 throw new \InvalidArgumentException("Tool not available in chat: {$name}");
             }
 
