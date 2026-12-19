@@ -400,6 +400,8 @@ final class McpServerServiceTest extends TestCase
             public function updateItemDescription(int $companyId, string $itemId, string $plainText): array { return []; }
             public function updateItemStatus(int $companyId, string $itemId, string $status): array { return []; }
             public function syncItem(int $companyId, string $itemId): array { return []; }
+            public function getItemClips(int $companyId, string $itemId): array { return []; }
+            public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return []; }
         };
         $tools = new \ControleOnline\Service\McpBusinessTools(mercadoLivreProvider: $provider);
         $service = new McpServerService(true, null, $tools);
