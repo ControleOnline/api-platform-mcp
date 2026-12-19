@@ -17,8 +17,10 @@ use Symfony\Component\Routing\Attribute\Route;
 /**
  * Public Trello endpoints of the "Controle Online" Trello app (api-platform-mcp#166):
  * - /integrations/trello/oauth/callback: Trello returns the token in the URL fragment, which the browser never
- *   sends; a small page posts it back here with the signed state, and the token is saved for the company.
- * - /integrations/trello/webhook: HEAD answers Trello's verification; POST checks X-Trello-Webhook and handles the event.
+ *   sends; a small page posts it back here with the signed single-use state, and the token is kept as PENDING until
+ *   the person who started the flow confirms it (trello_confirm_connection).
+ * - /integrations/trello/webhook: HEAD answers Trello's verification; POST checks X-Trello-Webhook, then the company
+ *   webhook key and the registered board (McpTrelloWebhook::authorized) before handling the event.
  *
  * Both paths must be PUBLIC_ACCESS in the API firewall; they authenticate by the signed state / webhook signature.
  */
@@ -41,18 +43,19 @@ class TrelloIntegrationController
         }
         $state = McpTrelloClient::verifyState((string) $request->request->get('state', ''));
         $company = $state ? $this->em->find(People::class, $state['company']) : null;
-        if (!$company instanceof People) {
-            return $this->page('Não foi possível conectar o Trello', 'O link expirou ou é inválido. Volte ao app e tente de novo.', '', Response::HTTP_BAD_REQUEST);
+        if (!$company instanceof People || !$this->trello->consumeState($company, $state['nonce'])) {
+            return $this->page('Não foi possível conectar o Trello', 'O link expirou, já foi usado ou é inválido. Volte ao app e gere um novo link.', '', Response::HTTP_BAD_REQUEST);
         }
         try {
-            $member = $this->trello->connect($company, (string) $request->request->get('token', ''));
+            $member = $this->trello->connect($company, (string) $request->request->get('token', ''), $state['people']);
         } catch (\Throwable $e) {
             $this->logger?->warning('Trello OAuth callback failed', ['company' => $state['company'], 'error' => $e->getMessage()]);
 
             return $this->page('Não foi possível conectar o Trello', 'O Trello não confirmou a autorização. Volte ao app e tente de novo.', '', Response::HTTP_BAD_REQUEST);
         }
 
-        return $this->page('Trello conectado', 'Conta ' . $member['name'] . ' conectada. Você já pode voltar ao app.');
+        // Not active yet: whoever approved on Trello may not be the person who generated the link.
+        return $this->page('Autorização recebida', 'Conta ' . $member['name'] . ' (' . $member['member'] . ') autorizada. Volte ao app e confirme a conexão para ativá-la.');
     }
 
     #[Route('/webhook', name: 'controleonline_trello_webhook', methods: ['HEAD', 'GET', 'POST'])]
@@ -77,7 +80,7 @@ class TrelloIntegrationController
             return new JsonResponse(['action' => 'ignore']);
         }
 
-        return new JsonResponse($this->webhook->handle($company, $payload));
+        return new JsonResponse($this->webhook->handle($company, $payload, (string) $request->query->get('key', '')));
     }
 
     private const RELAY_SCRIPT = <<<'JS'
