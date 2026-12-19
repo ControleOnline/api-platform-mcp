@@ -8,7 +8,7 @@ Implemented by `ControleOnline\Service\Mcp\MercadoLivreMcpProvider` in api-platf
 ## Write (need `mcp:write` over OAuth)
 | Tool | Behaviour |
 | --- | --- |
-| `mercadolivre_create_item` | `item` = full POST /items payload. `validate_only` (default **false**) only calls `/items/validate`. `pause_after_create` (default **true**) pauses the listing right after creation and reports the final status. A `seller_custom_field` (SKU) that already exists in a listing of the seller is refused and the existing item id is returned: never duplicates. Description goes through `mercadolivre_update_item_description`. |
+| `mercadolivre_create_item` | `item` = full POST /items payload. `validate_only` (default **false**) only calls `/items/validate`. `pause_after_create` (default **true**) pauses the listing right after creation and reports the final status. A `seller_custom_field` (SKU) that already exists in a listing of the seller is refused and the existing item id is returned: never duplicates. Description goes through `mercadolivre_update_item_description`. User-product categories (e.g. `MLB3843`) require `family_name` instead of `title` and reject `title`: send `family_name` (title is dropped before sending when family_name is present). |
 | `mercadolivre_update_item` | `item_id` + `fields` (only: title, price, available_quantity, pictures, attributes, variations, shipping, sale_terms, video_id, condition, seller_custom_field). |
 | `mercadolivre_update_item_description` | `plain_text` replaces the description. |
 | `mercadolivre_update_item_status` | `active` / `paused` / `closed`; `closed` is permanent on Mercado Livre and needs `confirm_close=true`. |

@@ -91,7 +91,7 @@ final class McpBusinessTools
                 'description' => 'Creates a Mercado Livre listing for the connected seller (POST /items). Safe defaults: pause_after_create=true pauses the listing right after creation and reports the final status; validate_only=true only validates the payload with /items/validate and creates nothing. A listing whose seller_custom_field (SKU) already exists for this seller is refused and the existing item id is returned (never duplicates). Read mercadolivre_get_category_attributes first. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + [
                     'item' => ['type' => 'object', 'minProperties' => 1,
-                        'description' => 'Complete Mercado Livre item payload as documented for POST /items: title, category_id, price, currency_id (BRL), available_quantity, buying_mode (buy_it_now), listing_type_id, condition, pictures [{source}], attributes [{id, value_name|value_id}], optional variations, shipping, sale_terms and seller_custom_field (SKU). The description is not part of this payload: use mercadolivre_update_item_description after creating.'],
+                        'description' => 'Complete Mercado Livre item payload as documented for POST /items: title (or family_name for user-product categories, e.g. MLB3843, which forbid title: when family_name is present title is removed before sending), category_id, price, currency_id (BRL), available_quantity, buying_mode (buy_it_now), listing_type_id, condition, pictures [{source}], attributes [{id, value_name|value_id}], optional variations, shipping, sale_terms and seller_custom_field (SKU). The description is not part of this payload: use mercadolivre_update_item_description after creating.'],
                     'validate_only' => ['type' => 'boolean', 'default' => false, 'description' => 'true: only validate (POST /items/validate), nothing is published.'],
                     'pause_after_create' => ['type' => 'boolean', 'default' => true, 'description' => 'true (default): pause the listing immediately after creation so it is not sold before review.'],
                 ], 'required' => ['company_id', 'item'], 'additionalProperties' => false]];
@@ -398,10 +398,23 @@ final class McpBusinessTools
         if (!is_array($item) || $item === [] || array_is_list($item)) {
             throw new \InvalidArgumentException('item must be the Mercado Livre item object');
         }
-        foreach (['title', 'category_id', 'price', 'currency_id', 'available_quantity', 'listing_type_id'] as $required) {
+        foreach (['category_id', 'price', 'currency_id', 'available_quantity', 'listing_type_id'] as $required) {
             if (!array_key_exists($required, $item) || $item[$required] === '' || $item[$required] === null) {
                 throw new \InvalidArgumentException('item.' . $required . ' is required');
             }
+        }
+        // User-product categories (e.g. MLB3843) require family_name and
+        // reject title; other categories require title. Accept either one
+        // and drop title whenever family_name is present (#237).
+        $familyName = $item['family_name'] ?? null;
+        if ($familyName !== null && (!is_string($familyName) || trim($familyName) === '')) {
+            throw new \InvalidArgumentException('item.family_name must be a non-empty string');
+        }
+        if (is_string($familyName) && trim($familyName) !== '') {
+            $item['family_name'] = trim($familyName);
+            unset($item['title']);
+        } elseif (!isset($item['title']) || !is_string($item['title']) || trim($item['title']) === '') {
+            throw new \InvalidArgumentException('item.title is required (or item.family_name for user-product categories)');
         }
         if (array_key_exists('description', $item)) {
             throw new \InvalidArgumentException('Send the description with mercadolivre_update_item_description after creating the item');
