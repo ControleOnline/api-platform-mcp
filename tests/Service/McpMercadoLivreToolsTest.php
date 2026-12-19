@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ControleOnline\Mcp\Tests\Service;
+
+use ControleOnline\Service\McpBusinessTools;
+use ControleOnline\Service\McpMercadoLivreProviderInterface;
+use ControleOnline\Service\McpServerService;
+use ControleOnline\Service\McpToolProviderInterface;
+use ControleOnline\Service\McpWriteOperationProviderInterface;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+
+/**
+ * Mercado Livre read+write tools and the OAuth mcp:write gate (api-platform-mcp#230).
+ */
+final class McpMercadoLivreToolsTest extends TestCase
+{
+    private const NEW_WRITE_TOOLS = [
+        'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
+        'mercadolivre_update_item_status', 'mercadolivre_sync_item',
+    ];
+
+    public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
+    {
+        $tools = $this->toolsByName($this->service(new RecordingMercadoLivreProvider()));
+
+        foreach (['mercadolivre_status', 'mercadolivre_search_orders', 'mercadolivre_get_category_attributes', 'mercadolivre_import_orders', ...self::NEW_WRITE_TOOLS] as $name) {
+            self::assertArrayHasKey($name, $tools, $name);
+            self::assertSame('object', $tools[$name]['inputSchema']['type']);
+            self::assertFalse($tools[$name]['inputSchema']['additionalProperties'], $name);
+            self::assertContains('company_id', $tools[$name]['inputSchema']['required'], $name);
+        }
+
+        $create = $tools['mercadolivre_create_item']['inputSchema'];
+        self::assertSame(['company_id', 'item'], $create['required']);
+        self::assertSame('object', $create['properties']['item']['type']);
+        self::assertFalse($create['properties']['validate_only']['default']);
+        self::assertTrue($create['properties']['pause_after_create']['default']);
+
+        $update = $tools['mercadolivre_update_item']['inputSchema'];
+        self::assertSame(['company_id', 'item_id', 'fields'], $update['required']);
+        self::assertSame(McpBusinessTools::MERCADOLIVRE_UPDATABLE_FIELDS, array_keys($update['properties']['fields']['properties']));
+        self::assertSame(['active', 'paused', 'closed'], $tools['mercadolivre_update_item_status']['inputSchema']['properties']['status']['enum']);
+    }
+
+    public function testReadOnlyServerHidesAndRejectsWriteTools(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+        $tools = $this->toolsByName($service);
+
+        self::assertArrayHasKey('mercadolivre_get_category_attributes', $tools);
+        foreach (McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS as $write) {
+            self::assertArrayNotHasKey($write, $tools);
+            self::assertArrayHasKey('error', $this->call($service, $write, ['company_id' => 7, 'item_id' => 'MLB1']));
+        }
+        self::assertSame([], $provider->calls);
+    }
+
+    public function testListedReadToolsAreRoutable(): void
+    {
+        // search_orders/import_orders were listed but not routed before (Unknown tool).
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+
+        $this->assertOk($this->call($service, 'mercadolivre_search_orders', ['company_id' => 7, 'limit' => 10]));
+        $this->assertOk($this->call($service, 'mercadolivre_import_orders', ['company_id' => 7, 'limit' => 5]));
+        $this->assertOk($this->call($service, 'mercadolivre_get_category_attributes', ['company_id' => 7, 'category_id' => 'MLB1234']));
+
+        self::assertSame(['searchOrders', 'importOrders', 'getCategoryAttributes'], array_column($provider->calls, 0));
+        self::assertSame([7, 'MLB1234'], $provider->calls[2][1]);
+    }
+
+    public function testCreateItemDefaultsArePauseAfterCreateAndNoValidateOnly(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $item = $this->item();
+
+        $this->assertOk($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => $item]));
+        self::assertSame(['createItem', [7, $item, false, true]], $provider->calls[0]);
+
+        $this->assertOk($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => $item, 'validate_only' => true, 'pause_after_create' => false]));
+        self::assertSame([7, $item, true, false], $provider->calls[1][1]);
+    }
+
+    public function testCreateItemRejectsIncompletePayloads(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $missingPrice = $this->item();
+        unset($missingPrice['price']);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => $missingPrice]), 'item.price is required');
+        $this->assertToolError($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => [...$this->item(), 'description' => 'x']]), 'mercadolivre_update_item_description');
+        $this->assertToolError($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => $this->item(), 'validate_only' => 'yes']), 'booleans');
+        self::assertSame([], $provider->calls);
+    }
+
+    public function testUpdateItemSendsOnlyWhitelistedFields(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+
+        $this->assertOk($this->call($service, 'mercadolivre_update_item', ['company_id' => 7, 'item_id' => 'MLB123', 'fields' => ['price' => 280, 'available_quantity' => 3]]));
+        self::assertSame(['updateItem', [7, 'MLB123', ['price' => 280, 'available_quantity' => 3]]], $provider->calls[0]);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_update_item', ['company_id' => 7, 'item_id' => 'MLB123', 'fields' => ['status' => 'paused']]), 'mercadolivre_update_item_status');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_item', ['company_id' => 7, 'item_id' => 'MLB123', 'fields' => ['seller_id' => 1]]), 'Unsupported fields: seller_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_item', ['company_id' => 7, 'item_id' => 'MLB123', 'fields' => ['price' => -1]]), 'price');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_item', ['company_id' => 7, 'item_id' => '../users/me', 'fields' => ['price' => 1]]), 'item_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_item', ['company_id' => 7, 'item_id' => 'MLB123', 'fields' => []]), 'fields');
+        self::assertCount(1, $provider->calls);
+    }
+
+    public function testDescriptionStatusAndSync(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+
+        $this->assertOk($this->call($service, 'mercadolivre_update_item_description', ['company_id' => 7, 'item_id' => 'MLB123', 'plain_text' => 'Texto']));
+        $this->assertOk($this->call($service, 'mercadolivre_update_item_status', ['company_id' => 7, 'item_id' => 'MLB123', 'status' => 'paused']));
+        $this->assertToolError($this->call($service, 'mercadolivre_update_item_status', ['company_id' => 7, 'item_id' => 'MLB123', 'status' => 'closed']), 'confirm_close');
+        $this->assertOk($this->call($service, 'mercadolivre_update_item_status', ['company_id' => 7, 'item_id' => 'MLB123', 'status' => 'closed', 'confirm_close' => true]));
+        $this->assertOk($this->call($service, 'mercadolivre_sync_item', ['company_id' => 7, 'item_id' => 'MLB123']));
+
+        self::assertSame([
+            ['updateItemDescription', [7, 'MLB123', 'Texto']],
+            ['updateItemStatus', [7, 'MLB123', 'paused']],
+            ['updateItemStatus', [7, 'MLB123', 'closed']],
+            ['syncItem', [7, 'MLB123']],
+        ], $provider->calls);
+    }
+
+    public function testOauthTokenWithoutWriteScopeGetsToolErrorAndSessionStaysUsable(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider, $this->oauthRequest('mcp:read'));
+
+        foreach ([...McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS, 'write_business_data'] as $write) {
+            $response = $this->call($service, $write, ['company_id' => 7, 'item_id' => 'MLB123', 'item' => $this->item(), 'operation' => 'create_product', 'payload' => ['product' => 'x']]);
+            self::assertArrayNotHasKey('error', $response, $write . ' must not be a JSON-RPC error');
+            self::assertTrue($response['result']['isError'], $write);
+            self::assertStringContainsString('mcp:write', $response['result']['content'][0]['text']);
+        }
+        self::assertSame([], $provider->calls);
+
+        // Reads keep working on the same connection.
+        $this->assertOk($this->call($service, 'mercadolivre_get_item', ['company_id' => 7, 'item_id' => 'MLB123']));
+        self::assertFalse($service->discovery()['writeScopeGranted']);
+    }
+
+    public function testOauthTokenWithWriteScopeCanWrite(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider, $this->oauthRequest('mcp:read mcp:write'));
+
+        $this->assertOk($this->call($service, 'mercadolivre_update_item_status', ['company_id' => 7, 'item_id' => 'MLB123', 'status' => 'paused']));
+        self::assertTrue($service->discovery()['writeScopeGranted']);
+    }
+
+    public function testFirstPartyRequestWithoutOauthScopesKeepsExistingPolicy(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider, Request::create('/mcp', 'POST'));
+
+        $this->assertOk($this->call($service, 'mercadolivre_sync_item', ['company_id' => 7, 'item_id' => 'MLB123']));
+    }
+
+    public function testRegisteredProvidersReceiveWriteDisabledWithoutWriteScope(): void
+    {
+        $toolProvider = new class implements McpToolProviderInterface {
+            public ?bool $writeEnabled = null;
+
+            public function definitions(bool $writeEnabled): array
+            {
+                return [['name' => 'demo_write', 'description' => 'demo', 'inputSchema' => ['type' => 'object']]];
+            }
+
+            public function call(string $name, array $arguments, bool $writeEnabled): mixed
+            {
+                $this->writeEnabled = $writeEnabled;
+
+                return ['ok' => true];
+            }
+        };
+        $stack = new RequestStack();
+        $stack->push($this->oauthRequest('mcp:read'));
+        $service = new McpServerService(false, null, null, null, [$toolProvider], $stack);
+
+        $this->call($service, 'demo_write', []);
+
+        self::assertFalse($toolProvider->writeEnabled);
+    }
+
+    public function testEveryMercadoLivreWriteToolIsInTheGlobalWriteList(): void
+    {
+        foreach (McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS as $tool) {
+            self::assertContains($tool, McpBusinessTools::writeToolNames());
+        }
+        $readOnlyNames = array_column(McpBusinessTools::mercadoLivreDefinitions(false), 'name');
+        self::assertSame([], array_intersect($readOnlyNames, McpBusinessTools::writeToolNames()));
+    }
+
+    private function service(RecordingMercadoLivreProvider $provider, ?Request $request = null): McpServerService
+    {
+        $stack = new RequestStack();
+        if ($request !== null) {
+            $stack->push($request);
+        }
+        $writes = $this->createStub(McpWriteOperationProviderInterface::class);
+        $writes->method('write')->willReturn(['ok' => true]);
+
+        return new McpServerService(false, null, new McpBusinessTools(writeProvider: $writes, mercadoLivreProvider: $provider), null, [], $stack);
+    }
+
+    private function oauthRequest(string $scopes): Request
+    {
+        $request = Request::create('/mcp/erp.jaguncos.com.br', 'POST');
+        $request->attributes->set('oauth_scopes', $scopes);
+
+        return $request;
+    }
+
+    /** @return array<string, mixed> */
+    private function item(): array
+    {
+        return [
+            'title' => 'Produto de teste',
+            'category_id' => 'MLB1234',
+            'price' => 280,
+            'currency_id' => 'BRL',
+            'available_quantity' => 1,
+            'buying_mode' => 'buy_it_now',
+            'listing_type_id' => 'gold_special',
+            'condition' => 'new',
+            'seller_custom_field' => 'SKU-1',
+        ];
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private function toolsByName(McpServerService $service): array
+    {
+        $tools = $service->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])['result']['tools'];
+
+        return array_column($tools, null, 'name');
+    }
+
+    /** @return array<string, mixed> */
+    private function call(McpServerService $service, string $name, array $arguments): array
+    {
+        return $service->handle([
+            'jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/call',
+            'params' => ['name' => $name, 'arguments' => $arguments],
+        ]);
+    }
+
+    private function assertOk(array $response): void
+    {
+        self::assertArrayHasKey('result', $response, json_encode($response));
+        self::assertFalse($response['result']['isError'], json_encode($response));
+    }
+
+    private function assertToolError(array $response, string $needle): void
+    {
+        self::assertArrayHasKey('error', $response, json_encode($response));
+        self::assertStringContainsString($needle, $response['error']['message']);
+    }
+}
+
+final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInterface
+{
+    /** @var list<array{0: string, 1: list<mixed>}> */
+    public array $calls = [];
+
+    public function getStatus(int $companyId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getCurrentUser(int $companyId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function searchItems(int $companyId, int $offset = 0, int $limit = 50): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getItem(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getItemDescription(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getCategory(int $companyId, string $categoryId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getOrder(int $companyId, string $orderId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function searchOrders(int $companyId, int $offset = 0, int $limit = 50, ?string $status = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function importOrders(int $companyId, int $limit = 20, ?string $status = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function importProducts(int $companyId, int $showcaseId, int $limit = 50): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getCategoryAttributes(int $companyId, string $categoryId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function createItem(int $companyId, array $item, bool $validateOnly = false, bool $pauseAfterCreate = true): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function updateItem(int $companyId, string $itemId, array $fields): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function updateItemDescription(int $companyId, string $itemId, string $plainText): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function updateItemStatus(int $companyId, string $itemId, string $status): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function syncItem(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+
+    private function record(string $method, array $args): array
+    {
+        $this->calls[] = [$method, $args];
+
+        return ['ok' => true];
+    }
+}

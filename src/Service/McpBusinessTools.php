@@ -10,6 +10,21 @@ final class McpBusinessTools
     use McpAmazonTools;
     use McpMarketingTools;
     use McpShopeeTools;
+    /**
+     * Mercado Livre tools that change data (remote listings or local records).
+     * Over OAuth they require the mcp:write scope (McpServerService).
+     */
+    public const MERCADOLIVRE_WRITE_TOOLS = [
+        'mercadolivre_import_orders', 'mercadolivre_import_products',
+        'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
+        'mercadolivre_update_item_status', 'mercadolivre_sync_item',
+    ];
+    /** Listing fields mercadolivre_update_item may send (status/description have their own tools). */
+    public const MERCADOLIVRE_UPDATABLE_FIELDS = [
+        'title', 'price', 'available_quantity', 'pictures', 'attributes', 'variations',
+        'shipping', 'sale_terms', 'video_id', 'condition', 'seller_custom_field',
+    ];
+    private const MERCADOLIVRE_ID_PATTERN = '/^[A-Z]{3}[0-9]{1,20}$/';
     private const DATASETS = [
         'sales', 'orders', 'invoices', 'products', 'inventory', 'wallets',
         'employees', 'clients', 'suppliers', 'salespeople', 'commissions',
@@ -50,6 +65,7 @@ final class McpBusinessTools
             ['mercadolivre_get_category', 'Reads Mercado Livre category metadata.', $company + ['category_id' => ['type' => 'string', 'minLength' => 1]], ['company_id', 'category_id']],
             ['mercadolivre_get_order', 'Reads an order visible to the connected seller.', $company + ['order_id' => ['type' => 'string', 'minLength' => 1]], ['company_id', 'order_id']],
             ['mercadolivre_search_orders', 'Lists recent Mercado Livre orders for the connected seller.', $company + ['offset' => ['type' => 'integer', 'minimum' => 0], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50], 'status' => ['type' => 'string']], ['company_id']],
+            ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
         foreach ($specs as [$name, $description, $properties, $required]) {
@@ -70,8 +86,73 @@ final class McpBusinessTools
                     'showcase_id' => ['type' => 'integer', 'minimum' => 1],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
                 ], 'required' => ['company_id', 'showcase_id'], 'additionalProperties' => false]];
+            $itemId = ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']];
+            $definitions[] = ['name' => 'mercadolivre_create_item',
+                'description' => 'Creates a Mercado Livre listing for the connected seller (POST /items). Safe defaults: pause_after_create=true pauses the listing right after creation and reports the final status; validate_only=true only validates the payload with /items/validate and creates nothing. A listing whose seller_custom_field (SKU) already exists for this seller is refused and the existing item id is returned (never duplicates). Read mercadolivre_get_category_attributes first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + [
+                    'item' => ['type' => 'object', 'minProperties' => 1,
+                        'description' => 'Complete Mercado Livre item payload as documented for POST /items: title, category_id, price, currency_id (BRL), available_quantity, buying_mode (buy_it_now), listing_type_id, condition, pictures [{source}], attributes [{id, value_name|value_id}], optional variations, shipping, sale_terms and seller_custom_field (SKU). The description is not part of this payload: use mercadolivre_update_item_description after creating.'],
+                    'validate_only' => ['type' => 'boolean', 'default' => false, 'description' => 'true: only validate (POST /items/validate), nothing is published.'],
+                    'pause_after_create' => ['type' => 'boolean', 'default' => true, 'description' => 'true (default): pause the listing immediately after creation so it is not sold before review.'],
+                ], 'required' => ['company_id', 'item'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_update_item',
+                'description' => 'Updates fields of an existing Mercado Livre listing (PUT /items/{id}). Only the given fields change. Allowed fields: ' . implode(', ', self::MERCADOLIVRE_UPDATABLE_FIELDS) . '. Use mercadolivre_update_item_status for status and mercadolivre_update_item_description for the description. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'fields' => ['type' => 'object', 'minProperties' => 1,
+                        'properties' => [
+                            'title' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
+                            'price' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                            'available_quantity' => ['type' => 'integer', 'minimum' => 0],
+                            'pictures' => ['type' => 'array', 'items' => ['type' => 'object']],
+                            'attributes' => ['type' => 'array', 'items' => ['type' => 'object']],
+                            'variations' => ['type' => 'array', 'items' => ['type' => 'object']],
+                            'shipping' => ['type' => 'object'],
+                            'sale_terms' => ['type' => 'array', 'items' => ['type' => 'object']],
+                            'video_id' => ['type' => 'string'],
+                            'condition' => ['type' => 'string', 'enum' => ['new', 'used', 'not_specified']],
+                            'seller_custom_field' => ['type' => 'string', 'maxLength' => 255],
+                        ],
+                        'additionalProperties' => false],
+                ], 'required' => ['company_id', 'item_id', 'fields'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_update_item_description',
+                'description' => 'Replaces the plain-text description of a Mercado Livre listing (PUT /items/{id}/description). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'plain_text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 50000],
+                ], 'required' => ['company_id', 'item_id', 'plain_text'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_update_item_status',
+                'description' => 'Pauses, reactivates or closes a Mercado Livre listing. Closing is permanent on Mercado Livre and requires confirm_close=true. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'status' => ['type' => 'string', 'enum' => ['active', 'paused', 'closed']],
+                    'confirm_close' => ['type' => 'boolean', 'default' => false],
+                ], 'required' => ['company_id', 'item_id', 'status'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_sync_item',
+                'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
         }
         return $definitions;
+    }
+
+    /** @return list<string> */
+    public static function mercadoLivreToolNames(): array
+    {
+        return array_column(self::mercadoLivreDefinitions(true), 'name');
+    }
+
+    /**
+     * Every built-in tool that changes data. Used by McpServerService for the
+     * read-only switch and the OAuth mcp:write scope gate.
+     *
+     * @return list<string>
+     */
+    public static function writeToolNames(): array
+    {
+        return array_values(array_unique([
+            'write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post',
+            'marketing_ads_pause', 'marketing_ads_resume', 'marketing_ads_update_budget',
+            ...self::MERCADOLIVRE_WRITE_TOOLS,
+            ...self::AMAZON_WRITE_TOOLS,
+            ...self::SHOPEE_WRITE_TOOLS,
+        ]));
     }
 
     /** @return list<array<string, mixed>> */
@@ -191,6 +272,12 @@ final class McpBusinessTools
             'mercadolivre_search_orders' => $this->mercadoLivreSearchOrders($arguments),
             'mercadolivre_import_orders' => $this->mercadoLivreImportOrders($arguments),
             'mercadolivre_import_products' => $this->mercadoLivreImportProducts($arguments),
+            'mercadolivre_get_category_attributes' => $this->mercadoLivreResource($arguments, 'category_id', fn (int $id, string $key): array => $this->mercadoLivre()->getCategoryAttributes($id, $this->mercadoLivreId($key, 'category_id'))),
+            'mercadolivre_create_item' => $this->mercadoLivreCreateItem($arguments),
+            'mercadolivre_update_item' => $this->mercadoLivreUpdateItem($arguments),
+            'mercadolivre_update_item_description' => $this->mercadoLivreUpdateItemDescription($arguments),
+            'mercadolivre_update_item_status' => $this->mercadoLivreUpdateItemStatus($arguments),
+            'mercadolivre_sync_item' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->syncItem($id, $this->mercadoLivreId($key, 'item_id'))),
             'marketing_connect_status' => $this->marketing()->connectStatus($this->marketingCompanyId($arguments)),
             'marketing_ga4_report' => $this->marketing()->ga4Report($this->marketingCompanyId($arguments), $this->marketingReportArgs($arguments)),
             'marketing_ads_campaigns' => $this->marketing()->adsCampaigns($this->marketingCompanyId($arguments)),
@@ -284,6 +371,97 @@ final class McpBusinessTools
             throw new \InvalidArgumentException('showcase_id and limit are invalid');
         }
         return $this->mercadoLivre()->importProducts($this->mercadoLivreCompanyId($arguments), $showcaseId, $limit);
+    }
+
+    private function mercadoLivreId(string $value, string $field): string
+    {
+        if (preg_match(self::MERCADOLIVRE_ID_PATTERN, $value) !== 1) {
+            throw new \InvalidArgumentException($field . ' must look like MLB1234567890');
+        }
+
+        return $value;
+    }
+
+    private function mercadoLivreItemId(array $arguments): string
+    {
+        $id = $arguments['item_id'] ?? null;
+        if (!is_string($id)) {
+            throw new \InvalidArgumentException('item_id is required');
+        }
+
+        return $this->mercadoLivreId(trim($id), 'item_id');
+    }
+
+    private function mercadoLivreCreateItem(array $arguments): array
+    {
+        $item = $arguments['item'] ?? null;
+        if (!is_array($item) || $item === [] || array_is_list($item)) {
+            throw new \InvalidArgumentException('item must be the Mercado Livre item object');
+        }
+        foreach (['title', 'category_id', 'price', 'currency_id', 'available_quantity', 'listing_type_id'] as $required) {
+            if (!array_key_exists($required, $item) || $item[$required] === '' || $item[$required] === null) {
+                throw new \InvalidArgumentException('item.' . $required . ' is required');
+            }
+        }
+        if (array_key_exists('description', $item)) {
+            throw new \InvalidArgumentException('Send the description with mercadolivre_update_item_description after creating the item');
+        }
+        $validateOnly = $arguments['validate_only'] ?? false;
+        $pauseAfterCreate = $arguments['pause_after_create'] ?? true;
+        if (!is_bool($validateOnly) || !is_bool($pauseAfterCreate)) {
+            throw new \InvalidArgumentException('validate_only and pause_after_create must be booleans');
+        }
+
+        return $this->mercadoLivre()->createItem($this->mercadoLivreCompanyId($arguments), $item, $validateOnly, $pauseAfterCreate);
+    }
+
+    private function mercadoLivreUpdateItem(array $arguments): array
+    {
+        $fields = $arguments['fields'] ?? null;
+        if (!is_array($fields) || $fields === [] || array_is_list($fields)) {
+            throw new \InvalidArgumentException('fields must be an object with at least one field');
+        }
+        if (array_key_exists('status', $fields)) {
+            throw new \InvalidArgumentException('Use mercadolivre_update_item_status to change status');
+        }
+        if (array_key_exists('description', $fields)) {
+            throw new \InvalidArgumentException('Use mercadolivre_update_item_description to change the description');
+        }
+        $unknown = array_diff(array_keys($fields), self::MERCADOLIVRE_UPDATABLE_FIELDS);
+        if ($unknown !== []) {
+            throw new \InvalidArgumentException('Unsupported fields: ' . implode(', ', $unknown));
+        }
+        if (array_key_exists('price', $fields) && (!is_int($fields['price']) && !is_float($fields['price']) || $fields['price'] <= 0)) {
+            throw new \InvalidArgumentException('price must be a positive number');
+        }
+        if (array_key_exists('available_quantity', $fields) && (!is_int($fields['available_quantity']) || $fields['available_quantity'] < 0)) {
+            throw new \InvalidArgumentException('available_quantity must be a non-negative integer');
+        }
+
+        return $this->mercadoLivre()->updateItem($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $fields);
+    }
+
+    private function mercadoLivreUpdateItemDescription(array $arguments): array
+    {
+        $text = $arguments['plain_text'] ?? null;
+        if (!is_string($text) || trim($text) === '' || mb_strlen($text) > 50000) {
+            throw new \InvalidArgumentException('plain_text is required (max 50000 characters)');
+        }
+
+        return $this->mercadoLivre()->updateItemDescription($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $text);
+    }
+
+    private function mercadoLivreUpdateItemStatus(array $arguments): array
+    {
+        $status = $arguments['status'] ?? null;
+        if (!in_array($status, ['active', 'paused', 'closed'], true)) {
+            throw new \InvalidArgumentException('status must be active, paused or closed');
+        }
+        if ($status === 'closed' && ($arguments['confirm_close'] ?? false) !== true) {
+            throw new \InvalidArgumentException('Closing a listing is permanent on Mercado Livre: send confirm_close=true to proceed');
+        }
+
+        return $this->mercadoLivre()->updateItemStatus($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $status);
     }
 
     private function writeBusinessData(array $arguments): array

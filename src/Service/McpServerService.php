@@ -6,6 +6,7 @@ namespace ControleOnline\Service;
 
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * Minimal MCP JSON-RPC server with scoped query and optional mutation tools.
@@ -22,6 +23,9 @@ class McpServerService
     private const PROTOCOL_VERSION = '2024-11-05';
     private const SERVER_NAME = 'controleonline-mcp';
     private const SERVER_VERSION = '1.0.0';
+    public const WRITE_SCOPE = 'mcp:write';
+    /** Request attribute set by api-platform-users' OAuthTenantRequestListener for OAuth bearer requests. */
+    private const OAUTH_SCOPES_ATTRIBUTE = 'oauth_scopes';
 
     public function __construct(
         private readonly bool $readOnly = true,
@@ -31,6 +35,7 @@ class McpServerService
         /** @var iterable<McpToolProviderInterface> */
         #[AutowireIterator('controleonline.mcp_tool_provider')]
         private readonly iterable $toolProviders = [],
+        private readonly ?RequestStack $requestStack = null,
     ) {
     }
 
@@ -48,6 +53,7 @@ class McpServerService
                 'resources' => new \stdClass(),
             ],
             'readOnly' => $this->isReadOnly(),
+            'writeScopeGranted' => $this->hasWriteScope(),
             'endpoint' => '/mcp',
             'transport' => 'http',
         ];
@@ -194,15 +200,20 @@ class McpServerService
             throw new \InvalidArgumentException('Tool name is required');
         }
 
-        $writeTools = ['write_business_data', 'linkedin_create_post', 'linkedin_create_organization_post', 'mercadolivre_import_products', ...McpBusinessTools::AMAZON_WRITE_TOOLS, ...McpBusinessTools::SHOPEE_WRITE_TOOLS];
-        if (in_array($name, $writeTools, true) && $this->isReadOnly()) {
+        $isWriteTool = in_array($name, McpBusinessTools::writeToolNames(), true);
+        if ($isWriteTool && $this->isReadOnly()) {
             throw new \InvalidArgumentException('Write operations are disabled');
+        }
+        if ($isWriteTool && !$this->hasWriteScope()) {
+            // A tool error (not a JSON-RPC/HTTP error) keeps the MCP session alive.
+            return $this->missingWriteScope((string) $name);
         }
 
         $provider = $this->providerOf((string) $name);
         if ($provider !== null) {
             try {
-                $content = $provider->call((string) $name, $arguments, !$this->readOnly);
+                // Providers refuse their own mutation tools when the OAuth token lacks mcp:write.
+                $content = $provider->call((string) $name, $arguments, !$this->readOnly && $this->hasWriteScope());
             } catch (\InvalidArgumentException $e) {
                 return ['content' => [['type' => 'text', 'text' => $e->getMessage()]], 'isError' => true];
             }
@@ -233,13 +244,11 @@ class McpServerService
             'list_my_companies' => $this->listMyCompanies(),
             'list_query_datasets', 'query_business_data', 'write_business_data',
             'linkedin_status', 'linkedin_create_post', 'linkedin_capabilities', 'linkedin_get_profile',
-            'linkedin_list_organizations', 'linkedin_create_organization_post',
-            'mercadolivre_status', 'mercadolivre_get_current_user', 'mercadolivre_search_items',
-            'mercadolivre_get_item', 'mercadolivre_get_item_description', 'mercadolivre_get_category',
-            'mercadolivre_get_order', 'mercadolivre_import_products' => $this->businessTools?->call((string) $name, $arguments)
+            'linkedin_list_organizations', 'linkedin_create_organization_post' => $this->businessTools?->call((string) $name, $arguments)
                 ?? throw new \RuntimeException('Business data tools are not configured'),
             'list_capabilities' => $this->discovery(),
-            default => (in_array($name, McpBusinessTools::amazonToolNames(), true) && $this->businessTools?->canAmazon())
+            default => (in_array($name, McpBusinessTools::mercadoLivreToolNames(), true) && $this->businessTools?->canMercadoLivre())
+                || (in_array($name, McpBusinessTools::amazonToolNames(), true) && $this->businessTools?->canAmazon())
                 || (in_array($name, McpBusinessTools::shopeeToolNames(), true) && $this->businessTools?->canShopee())
                 ? $this->businessTools->call((string) $name, $arguments)
                 : throw new \InvalidArgumentException("Unknown tool: {$name}"),
@@ -253,6 +262,40 @@ class McpServerService
                 ],
             ],
             'isError' => false,
+        ];
+    }
+
+    /**
+     * OAuth bearer requests carry their granted scopes; write tools need mcp:write.
+     * First-party session/API-key requests (no OAuth scopes attribute) keep the
+     * existing policy: write provider + company permissions in each provider.
+     */
+    private function hasWriteScope(): bool
+    {
+        $request = $this->requestStack?->getMainRequest();
+        if ($request === null || !$request->attributes->has(self::OAUTH_SCOPES_ATTRIBUTE)) {
+            return true;
+        }
+
+        $scopes = preg_split('/\\s+/', trim((string) $request->attributes->get(self::OAUTH_SCOPES_ATTRIBUTE))) ?: [];
+
+        return in_array(self::WRITE_SCOPE, $scopes, true);
+    }
+
+    /** @return array{content: list<array{type: string, text: string}>, isError: bool} */
+    private function missingWriteScope(string $tool): array
+    {
+        return [
+            'content' => [[
+                'type' => 'text',
+                'text' => sprintf(
+                    'The tool %s changes data and requires the OAuth scope %s. This connection was authorized for read only (mcp:read). '
+                    . 'Reconnect the ControleOnline MCP connector and approve write access (mcp:write), then try again. Read tools keep working.',
+                    $tool,
+                    self::WRITE_SCOPE
+                ),
+            ]],
+            'isError' => true,
         ];
     }
 
