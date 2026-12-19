@@ -1,18 +1,18 @@
 {
-  "version": "1.0.77",
+  "version": "1.0.78",
   "rc": 1,
-  "branch": "rc/1.0.77-rc.1",
-  "baseMaster": "00e9baebbf3ccbdafedede400159b3d0041b6365",
-  "baseTag": "v1.0.76",
+  "branch": "rc/1.0.78-rc.1",
+  "baseMaster": "48fc6136c6a620126a4bebb167e5a2a242f92940",
+  "baseTag": "v1.0.77",
   "tasks": [
-    214
+    549
   ],
-  "taskRepository": "ControleOnline/api-platform-mcp",
+  "taskRepository": "ControleOnline/api-community",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "04cee93021d62b3b2e802bb0353fe66f504ccbc2"
+    "ControleOnline/api-platform-mcp": "c1d46c35fec1ca4d23af5d10de79b9a9ec3a53f9"
   },
   "validation": {
-    "rc1": "IA #214: encerra na confirmacao do cliente, mesmo assunto reabre/continua e assunto novo cria; IA reassume chamado pendente com humano (tempo/mensagens configuraveis) e push de escalonamento com link. Delta unico task-214 sobre master."
+    "rc1": "api-community#549: cada endpoint da API exposto como tool MCP (api_list + api_*), mutacoes api_* com menor privilegio e bloqueadas no chat da IA. Delta unico task-549@a3cf52b (cherry-pick 33f9d5d, 486dc94, 0c5967d, a3cf52b) sobre master; arvore identica a task-549."
   }
 }
