@@ -87,6 +87,38 @@ final class McpMercadoLivreToolsTest extends TestCase
         self::assertSame([7, $item, true, false], $provider->calls[1][1]);
     }
 
+    public function testCreateItemAcceptsFamilyNameWithoutTitleAndDropsTitle(): void
+    {
+        // User-product categories (MLB3843) require family_name and reject
+        // title; the MCP must not demand title nor forward it (#237).
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $item = $this->item();
+        unset($item['title']);
+        $item['family_name'] = 'Alto-falante Cayatek IA-5255';
+
+        $this->assertOk($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => $item, 'validate_only' => true]));
+        self::assertSame($item, $provider->calls[0][1][1]);
+        self::assertArrayNotHasKey('title', $provider->calls[0][1][1]);
+
+        $withTitle = [...$item, 'title' => 'Titulo proibido nesta categoria'];
+        $this->assertOk($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => $withTitle, 'validate_only' => true]));
+        self::assertArrayNotHasKey('title', $provider->calls[1][1][1]);
+        self::assertSame('Alto-falante Cayatek IA-5255', $provider->calls[1][1][1]['family_name']);
+    }
+
+    public function testCreateItemRejectsMissingTitleAndFamilyName(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $item = $this->item();
+        unset($item['title']);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => $item]), 'item.title is required');
+        $this->assertToolError($this->call($service, 'mercadolivre_create_item', ['company_id' => 7, 'item' => [...$item, 'family_name' => '  ']]), 'item.family_name');
+        self::assertSame([], $provider->calls);
+    }
+
     public function testCreateItemRejectsIncompletePayloads(): void
     {
         $provider = new RecordingMercadoLivreProvider();

@@ -1,18 +1,18 @@
 {
-  "version": "1.0.81",
+  "version": "1.0.82",
   "rc": 1,
-  "branch": "rc/1.0.81-rc.1",
-  "baseMaster": "5dd315fd83bbde68e0f168c4e819de985442bbfb",
-  "baseTag": "v1.0.80",
+  "branch": "rc/1.0.82-rc.1",
+  "baseMaster": "e6eac95697508e1572ee1d62f00e72faf584e869",
+  "baseTag": "v1.0.81",
   "tasks": [
-    549
+    237
   ],
-  "taskRepository": "ControleOnline/api-community",
+  "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "ab1ba5702a112074071cf8dbbc78ec1d4b34f41f"
+    "ControleOnline/api-platform-mcp": "dca19bf26aa04c776bc206ac159db47901b660a8"
   },
   "validation": {
-    "rc1": "api_list + custom standalone + etiquetas ML write least-privilege. PR #234 mergeado em dev (source-policy verde). Suite 213/213 com autoloader do app + src local; focados 39/39."
+    "rc1": "mercadolivre_create_item aceita family_name sem title e remove title com family_name (user product MLB3843). PR #238 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 14/14. Delta task-237 cherry-picked sobre master."
   }
 }
