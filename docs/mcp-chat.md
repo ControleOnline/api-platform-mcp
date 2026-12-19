@@ -30,6 +30,8 @@ Toda capacidade nova vira tool no MCP. É proibido dar à IA acesso direto a ser
 
 Tools de escrita seguem a política de escrita do MCP e pedem `confirm=true`.
 
+`github_create_issue` também adiciona a issue ao GitHub Project 1 "Controle Online" com `Status = Backlog` (`McpGithubBoard`, api-platform-mcp#170); se o board falhar, a issue é mantida e a resposta da tool traz o aviso. Wiki: [Issue aberta pela IA entra no board](https://github.com/ControleOnline/api-platform-mcp/wiki/Issue-da-IA-entra-no-board).
+
 **Como adicionar uma tool nova:**
 1. No pacote dono do assunto, crie uma classe que implemente `ControleOnline\Service\McpToolProviderInterface` (autoconfigure a registra no MCP).
 2. Em `definitions($writeEnabled)`, devolva só as tools que o usuário atual pode usar (cheque o papel com `PeopleRoleService`) e esconda as de escrita quando `$writeEnabled` for falso.
@@ -49,6 +51,23 @@ Tools de escrita seguem a política de escrita do MCP e pedem `confirm=true`.
 
 `mcp_chat_reply` com `status` `processing|done|error`, `task_id`, `interaction_id`, `user_interaction_id`, `channel`, `handoff`;
 `conversation_message` quando chega mensagem do cliente.
+
+## Latência por resposta (api-platform-mcp#206)
+
+Cada resposta grava uma linha `McpChat latency` no log (`info`; `warning` acima de 60 s) com `task`, `interaction`, `channel`, `outcome` (`done|retry|error`), `provider`, `tools` e os ms de cada etapa:
+
+| Campo | Etapa |
+| --- | --- |
+| `queue_ms` | da mensagem do cliente até o job começar (fila/worker; inclui a espera entre tentativas) |
+| `burst_ms` | espera pelo fim das mensagens seguidas do cliente (só conversa de cliente) |
+| `context_ms` | pessoa da IA, contato, histórico e provedores |
+| `model_ms` | chamada à IA, incluindo as tools |
+| `voice_ms` | síntese do áudio, quando a resposta é em voz |
+| `send_ms` | gravar a resposta (que a envia ao cliente) e avisar os aparelhos |
+| `failed_ms` | da última etapa até a falha, quando `outcome` não é `done` |
+| `total_ms` | da mensagem do cliente até o fim |
+
+Meta (api-community#518): p50 < 20 s e p95 < 60 s.
 
 ## Correções em relação à 1.0.27
 
