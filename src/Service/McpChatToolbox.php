@@ -379,13 +379,13 @@ class McpChatToolbox
     {
         if ($name === 'query_business_data' && McpChatAppIdentity::isApp($task)) {
             $ids = array_column($this->contact->profile($task)['companies'] ?? [], 'id');
-            if (!isset($args['company_id']) && count($ids) === 1) {
-                $args['company_id'] = $ids[0];
+            $choice = $this->contact->selectedCompany();
+            if (count($ids) > 1 && $choice === null) {
+                return McpChatCompanyChoice::QUESTION;
             }
-            if (!isset($args['company_id']) && count($ids) > 1) {
-                return 'Pergunte ao solicitante qual empresa deseja consultar.';
-            }
-            if (!in_array($args['company_id'] ?? null, $ids, true)) {
+            $choice ??= $ids[0] ?? null;
+            $args['company_id'] ??= $choice;
+            if ($args['company_id'] !== $choice || !in_array($choice, $ids, true)) {
                 throw new \InvalidArgumentException('Company not available to this requester');
             }
             if (array_diff(array_keys($args), ['dataset', 'company_id', 'from', 'to', 'company_role',

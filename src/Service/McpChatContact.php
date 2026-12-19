@@ -117,6 +117,11 @@ class McpChatContact
         return $phone;
     }
 
+    public function selectedCompany(): ?int
+    {
+        return $this->appIdentity?->selectedCompany();
+    }
+
     /** The user the read-only /mcp tools run as: the contact's own login, with companies, on a verified channel. */
     public function dataUser(Task $task): ?User
     {
