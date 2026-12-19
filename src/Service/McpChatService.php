@@ -65,6 +65,7 @@ class McpChatService
         private readonly ?McpChatInstructions $instructions = null,
         private readonly ?McpKnowledgeBase $knowledge = null,
         private readonly ?McpChatVoice $voice = null,
+        private readonly ?McpChatAppIdentity $appIdentity = null,
     ) {
     }
 
@@ -187,6 +188,11 @@ class McpChatService
         }
         $this->em->flush();
 
+        if (McpChatAppIdentity::isApp($ticket) && $this->appIdentity !== null) {
+            $this->appIdentity->stamp($interaction);
+            $this->em->flush();
+        }
+
         if ($withAi) {
             $this->enqueue($ticket, $platform, McpChatToolbox::CHANNEL_CUSTOMER, 'customer', $interaction->getId(), $ticket->getAiAgent());
         } else {
@@ -301,6 +307,8 @@ class McpChatService
         $this->tickets->usePlatform($platform instanceof People ? $platform : null);
         $userInteraction = $interactionId ? $this->em->getRepository(TaskInteration::class)->find($interactionId) : null;
         $userInteraction = $userInteraction instanceof TaskInteration ? $userInteraction : null;
+        // From the customer's message to the answer, stage by stage (api-platform-mcp#206).
+        $latency = new McpChatLatency(microtime(true), $userInteraction ? (float) $userInteraction->getCreatedAt()->getTimestamp() : null);
 
         // Customer conversations are answered only while an AI is assigned (a person may have taken over).
         if ($channel === McpChatToolbox::CHANNEL_CUSTOMER && !$task->getAiAgent()) {
@@ -315,8 +323,12 @@ class McpChatService
 
             return;
         }
+        if ($channel === McpChatToolbox::CHANNEL_CUSTOMER && $userInteraction !== null) {
+            $latency->mark('burst');
+        }
 
         $toolsUsed = [];
+        $usedProvider = null;
         $this->setStatus($userInteraction, 'processing');
         $this->notify($company, $task, $device, ['status' => 'processing', 'user_interaction_id' => $interactionId]);
 
@@ -327,8 +339,13 @@ class McpChatService
             $aiName = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->aiAuthor($task, $company)->getName() : '';
             // /ai: the employee who asked. Customer: the contact's own login (only on a verified channel and
             // with company access), so the read-only /mcp tools see exactly what the contact sees logged in.
-            $runAs = $channel === McpChatToolbox::CHANNEL_WEB ? $asUser : $this->contact?->dataUser($task);
-            $contactPrompt = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '';
+            $app = $channel === McpChatToolbox::CHANNEL_CUSTOMER && McpChatAppIdentity::isApp($task);
+            $verified = null;
+            $runAs = match (true) {
+                $app => $this->appIdentity?->requester($task, $interactionId, ($data['trigger'] ?? '') === 'assign', $verified),
+                $channel === McpChatToolbox::CHANNEL_WEB => $asUser,
+                default => $this->contact?->dataUser($task),
+            };
             // The AI people of the company speak as the assistant in the history, not as employees.
             $history = $this->recentInteractions($task);
             $assistantIds = [];
@@ -346,21 +363,39 @@ class McpChatService
                 throw new \RuntimeException('AI provider not configured for this company');
             }
 
+            $latency->mark('context');
+
             $answer = null;
+            $choice = null;
+            if ($verified !== null && $runAs !== null) {
+                $companies = $this->appIdentity->roles()->getAccessibleCompaniesForPeople($runAs->getPeople());
+                $body = (string) $verified->getBody();
+                $choice = McpChatCompanyChoice::selected($body, $companies);
+                if (count($companies) > 1 && $choice === null && McpChatCompanyChoice::needsChoice($body)) {
+                    $answer = McpChatCompanyChoice::QUESTION;
+                    $candidates = [];
+                }
+            }
             // Built here, not inside the arrow function below: fn() captures by value, and the log must see the tools used.
             $this->knowledge?->resetLinks();
             $executor = $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed);
             foreach ($candidates as $i => [$provider, $config]) {
                 try {
+                    $usedProvider = $provider;
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
                         $provider,
                         $config,
-                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName)
+                        $this->prompts->system(
+                            $channel, (string) ($data['trigger'] ?? 'customer'), $company, $task,
+                            trim((string) ($config['system_prompt'] ?? '')),
+                            $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '',
+                            $aiName
+                        )
                             . ($speak ? $this->voice->prompt($company) : ''),
                         $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),
                         $executor,
-                    ));
+                    ), $app ? $task : null, $choice);
                     break;
                 } catch (McpChatProviderUnavailableException $e) {
                     // Next connected AI of the same company, only while no tool ran (tools may have side effects).
@@ -373,6 +408,7 @@ class McpChatService
             }
             // The LLM can take longer than MySQL's wait_timeout (15 s on dev) with no query in between.
             $this->ensureConnection();
+            $latency->mark('model');
 
             // Customer conversations: public, so notifyClient delivers it through the ticket's connection.
             // Customer conversations and /ai chats escalated to a ticket during this run are public.
@@ -389,6 +425,7 @@ class McpChatService
                 // The synthesis may outlast MySQL's wait_timeout.
                 $this->ensureConnection();
                 $audio = $this->voice->store($company, $audio);
+                $latency->mark('voice');
             }
             $assistant = $this->addInteraction($task, $author, $text, $visibility, 'done');
             if ($audio !== null) {
@@ -410,6 +447,8 @@ class McpChatService
                 'user_interaction_id' => $interactionId,
                 'handoff' => $task->getAiAgent() ? null : $task->getType(),
             ]);
+            $latency->mark('send');
+            $this->logLatency($latency, $task, $interactionId, $channel, 'done', $usedProvider, $toolsUsed);
         } catch (\Throwable $e) {
             $this->ensureConnection();
             $unavailable = $e instanceof McpChatProviderUnavailableException
@@ -424,6 +463,8 @@ class McpChatService
                     'interaction' => $interactionId,
                     'retry' => $retry,
                 ]);
+                $latency->mark('failed');
+                $this->logLatency($latency, $task, $interactionId, $channel, 'retry', $usedProvider, $toolsUsed);
                 throw new McpChatRetryLaterException('AI unavailable, retry ' . ($retry + 1) . ': ' . $e->getMessage(), 0, $e);
             }
             if ($unavailable) {
@@ -467,8 +508,34 @@ class McpChatService
                 'user_interaction_id' => $interactionId,
                 'body' => mb_substr($e->getMessage(), 0, 300),
             ]);
+            $latency->mark('failed');
+            $this->logLatency($latency, $task, $interactionId, $channel, 'error', $usedProvider, $toolsUsed);
             // Not rethrown: a retry would call the LLM again and duplicate replies.
         }
+    }
+
+    /**
+     * One log line per answer with the ms of each stage (api-platform-mcp#206): queue, burst, context, model,
+     * voice, send (or failed). Slow answers are warnings so they stand out (api-community#518 p95 goal).
+     *
+     * @param list<string> $toolsUsed
+     */
+    private function logLatency(McpChatLatency $latency, Task $task, int $interactionId, string $channel, string $outcome, ?string $provider, array $toolsUsed): void
+    {
+        $context = [
+            'task' => $task->getId(),
+            'interaction' => $interactionId,
+            'channel' => $channel,
+            'outcome' => $outcome,
+            'provider' => $provider,
+            'tools' => count($toolsUsed),
+        ] + $latency->context();
+        if ($latency->isSlow()) {
+            $this->logger?->warning('McpChat latency', $context);
+
+            return;
+        }
+        $this->logger?->info('McpChat latency', $context);
     }
 
     /** First failed attempt: a short public message to the customer; the message stays pending for the retry. */
@@ -615,13 +682,18 @@ class McpChatService
     }
 
     /** Run as the employee who asked so MCP tools apply that user's company scope. */
-    private function asUser(?User $user, callable $fn): mixed
+    private function asUser(?User $user, callable $fn, ?Task $appTask = null, ?int $choice = null): mixed
     {
-        if ($user === null || $this->tokenStorage === null) {
+        if (($user === null && $appTask === null) || $this->tokenStorage === null) {
             return $fn();
         }
         $previous = $this->tokenStorage->getToken();
-        $this->tokenStorage->setToken(new UsernamePasswordToken($user, 'mcp_chat', $user->getRoles()));
+        $token = $user === null ? null : new UsernamePasswordToken($user, 'mcp_chat', $user->getRoles());
+        if ($appTask !== null) {
+            $token?->setAttribute(McpChatAppIdentity::SCOPE, $appTask);
+            $token?->setAttribute(McpChatCompanyChoice::ATTRIBUTE, $choice);
+        }
+        $this->tokenStorage->setToken($token);
         // After the response (kernel.terminate) or in the worker there is no request, and the MCP read
         // queries need one (they apply the API securityFilter through its query string).
         $pushed = false;

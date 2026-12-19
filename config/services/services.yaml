@@ -1,16 +1,12 @@
 parameters:
     # Custom controllers exposed as MCP tools (api-community#549): manual allowlist, because the MCP cannot tell
     # what a custom endpoint does, expects and returns. Key "METHOD /path" (path as declared, without {._format}):
-    #   name: api_people_my_companies        # optional stable tool name
-    #   resource: People                     # grouping in api_list
-    #   description: 'Companies of the user'  # what it does and returns
-    #   query: { search: { type: string } }   # optional query parameters (JSON Schema per parameter)
-    #   required: [search]                    # required query/path parameters
-    #   body: { type: object, properties: {…}, required: […] }  # optional JSON payload (POST/PUT/PATCH)
-    #   write: true                           # mutation: only with mcp:write, even if api_write_enabled is off
-    # Entries stand alone: plain Symfony routes API Platform never describes are listed from this allowlist alone.
-    # The app may override this parameter in its own config. Defaults below: Mercado Livre shipping labels
-    # (ShippingLabelController in api-platform-integration, ROLE_HUMAN + company access checked by the endpoint).
+    #   'GET /people/companies/my':
+    #       name: api_people_my_companies        # optional tool name
+    #       description: 'Companies of the user'  # what it does and returns
+    #       query: { search: { type: string } }   # optional query parameters (JSON Schema per parameter)
+    #       body: { type: object, properties: {…}, required: […] }  # optional JSON payload (POST/PUT/PATCH)
+    # The app overrides this parameter in its own config.
     controleonline.mcp.api_custom_tools:
         'GET /marketplace/integrations/mercadolivre/shipments/pending':
             name: api_mercadolivre_shipments_pending
@@ -73,6 +69,11 @@ services:
         autowire: true
         autoconfigure: true
 
+    # MediaWiki gateway (app-community#1805): credentials come from MEDIAWIKI_* env vars on the server.
+    ControleOnline\Service\McpWikiTools:
+        arguments:
+            $http: null
+
     ControleOnline\Service\McpCompanyScopeProviderInterface:
         alias: ControleOnline\Service\PeopleRoleCompanyScopeProvider
 
@@ -131,6 +132,10 @@ services:
         autowire: true
 
     # Contact of customer conversations: identification, pre-registration, /mcp as the contact (#1768)
+    ControleOnline\Service\McpChatAppIdentity:
+        arguments:
+            $secret: "%kernel.secret%"
+
     ControleOnline\Service\McpChatContact:
         autowire: true
 
@@ -164,8 +169,7 @@ services:
             $http: null
 
     # Every API endpoint as an MCP tool + api_list (api-community#549): REST resources of API Platform automatically,
-    # custom controllers from controleonline.mcp.api_custom_tools (standalone allowlist included). Built on each
-    # tools/list from the API metadata + allowlist.
+    # custom controllers from controleonline.mcp.api_custom_tools. Built on each tools/list from the API metadata.
     ControleOnline\Service\McpApiCatalogInterface:
         alias: ControleOnline\Service\ApiPlatformMcpApiCatalog
 
@@ -195,6 +199,14 @@ services:
             $dispatch: null
             $apiWriteEnabled: '%controleonline.mcp.api_write_enabled%'
 
+    # C3PO monitor (api-community#539); C3PO_API_URL / C3PO_API_KEY only on the server
+    ControleOnline\Service\McpC3poTools:
+        autowire: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
+        arguments:
+            $http: null
+
     ControleOnline\Service\McpChatQueue:
         autowire: true
 
@@ -214,6 +226,23 @@ services:
     ControleOnline\Service\McpHandoffReviewRoutine:
         autowire: true
         autoconfigure: true
+
+    # Trello (api-platform-mcp#166): MCP tools, OAuth callback and webhook; TRELLO_API_KEY / TRELLO_API_SECRET only on the server
+    ControleOnline\Service\McpTrelloClient:
+        autowire: true
+        arguments:
+            $http: null
+
+    ControleOnline\Service\McpTrelloTools:
+        autowire: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
+
+    ControleOnline\Service\McpTrelloWebhook:
+        autowire: true
+
+    ControleOnline\Controller\TrelloIntegrationController:
+        tags: ['controller.service_arguments']
 
     # Ticket manager where the AI opens tasks: GitHub, Jira, Trello or Notion (app-community#1819).
     ControleOnline\Service\McpTicketManager:
