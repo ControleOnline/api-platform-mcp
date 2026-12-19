@@ -17,8 +17,10 @@ final class McpBusinessTools
     public const MERCADOLIVRE_WRITE_TOOLS = [
         'mercadolivre_import_orders', 'mercadolivre_import_products',
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
-        'mercadolivre_update_item_status', 'mercadolivre_sync_item',
+        'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
     ];
+    /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
+    public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
     /** Listing fields mercadolivre_update_item may send (status/description have their own tools). */
     public const MERCADOLIVRE_UPDATABLE_FIELDS = [
         'title', 'price', 'available_quantity', 'pictures', 'attributes', 'variations',
@@ -65,6 +67,7 @@ final class McpBusinessTools
             ['mercadolivre_get_category', 'Reads Mercado Livre category metadata.', $company + ['category_id' => ['type' => 'string', 'minLength' => 1]], ['company_id', 'category_id']],
             ['mercadolivre_get_order', 'Reads an order visible to the connected seller.', $company + ['order_id' => ['type' => 'string', 'minLength' => 1]], ['company_id', 'order_id']],
             ['mercadolivre_search_orders', 'Lists recent Mercado Livre orders for the connected seller.', $company + ['offset' => ['type' => 'integer', 'minimum' => 0], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50], 'status' => ['type' => 'string']], ['company_id']],
+            ['mercadolivre_get_item_clips', 'Lists the clips (short vertical videos) of a Mercado Livre listing with moderation status per site. Check it 24-48h after mercadolivre_upload_item_clip.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -128,6 +131,13 @@ final class McpBusinessTools
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_upload_item_clip',
+                'description' => 'Uploads a clip (short vertical video) to an ACTIVE Mercado Livre listing (POST /marketplace/items/{id}/clips/upload). Requirements: MP4/MOV/MPEG/AVI, vertical, 10-61 seconds, minimum 360x640, with audio. Send the file as video_base64 (max ' . (self::MERCADOLIVRE_CLIP_MAX_BYTES / 1048576) . ' MB decoded over MCP; compress larger files first). The clip enters Mercado Livre moderation for 24-48h: verify later with mercadolivre_get_item_clips. If Mercado Livre answers 403 (PolicyAgent), the Clips API is not enabled for this app/listing and the video must be uploaded in the seller panel instead. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'filename' => ['type' => 'string', 'minLength' => 5, 'maxLength' => 255, 'description' => 'File name with extension .mp4, .mov, .mpeg or .avi.'],
+                    'video_base64' => ['type' => 'string', 'minLength' => 1, 'maxLength' => (int) (ceil(self::MERCADOLIVRE_CLIP_MAX_BYTES / 3) * 4), 'description' => 'Base64 of the raw video file (no data: prefix).'],
+                    'site_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$', 'description' => 'Site of the listing, e.g. MLB. Defaults to the item id prefix.'],
+                ], 'required' => ['company_id', 'item_id', 'filename', 'video_base64'], 'additionalProperties' => false]];
         }
         return $definitions;
     }
@@ -278,6 +288,8 @@ final class McpBusinessTools
             'mercadolivre_update_item_description' => $this->mercadoLivreUpdateItemDescription($arguments),
             'mercadolivre_update_item_status' => $this->mercadoLivreUpdateItemStatus($arguments),
             'mercadolivre_sync_item' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->syncItem($id, $this->mercadoLivreId($key, 'item_id'))),
+            'mercadolivre_get_item_clips' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getItemClips($id, $this->mercadoLivreId($key, 'item_id'))),
+            'mercadolivre_upload_item_clip' => $this->mercadoLivreUploadItemClip($arguments),
             'marketing_connect_status' => $this->marketing()->connectStatus($this->marketingCompanyId($arguments)),
             'marketing_ga4_report' => $this->marketing()->ga4Report($this->marketingCompanyId($arguments), $this->marketingReportArgs($arguments)),
             'marketing_ads_campaigns' => $this->marketing()->adsCampaigns($this->marketingCompanyId($arguments)),
@@ -475,6 +487,37 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->updateItemStatus($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $status);
+    }
+
+    private function mercadoLivreUploadItemClip(array $arguments): array
+    {
+        $filename = $arguments['filename'] ?? null;
+        if (!is_string($filename) || preg_match('/\.(mp4|mov|mpeg|mpg|avi)$/i', trim($filename)) !== 1) {
+            throw new \InvalidArgumentException('filename must end in .mp4, .mov, .mpeg or .avi');
+        }
+        $base64 = $arguments['video_base64'] ?? null;
+        if (!is_string($base64) || trim($base64) === '') {
+            throw new \InvalidArgumentException('video_base64 is required');
+        }
+        $content = base64_decode(trim($base64), true);
+        if ($content === false || $content === '') {
+            throw new \InvalidArgumentException('video_base64 is not valid base64');
+        }
+        if (strlen($content) > self::MERCADOLIVRE_CLIP_MAX_BYTES) {
+            throw new \InvalidArgumentException('video exceeds the ' . (self::MERCADOLIVRE_CLIP_MAX_BYTES / 1048576) . ' MB MCP upload limit; compress it (MP4 H.264) and retry');
+        }
+        $siteId = $arguments['site_id'] ?? null;
+        if ($siteId !== null && (!is_string($siteId) || preg_match('/^[A-Z]{3}$/', $siteId) !== 1)) {
+            throw new \InvalidArgumentException('site_id must look like MLB');
+        }
+
+        return $this->mercadoLivre()->uploadItemClip(
+            $this->mercadoLivreCompanyId($arguments),
+            $this->mercadoLivreItemId($arguments),
+            basename(trim($filename)),
+            $content,
+            $siteId
+        );
     }
 
     private function writeBusinessData(array $arguments): array

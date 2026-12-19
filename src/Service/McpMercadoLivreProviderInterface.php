@@ -44,4 +44,14 @@ interface McpMercadoLivreProviderInterface
 
     /** Pushes stock/price of the linked local product to the listing (existing integration sync). */
     public function syncItem(int $companyId, string $itemId): array;
+
+    /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
+    public function getItemClips(int $companyId, string $itemId): array;
+
+    /**
+     * Uploads a clip (short vertical video, MP4/MOV/MPEG/AVI) to an active
+     * listing (POST /marketplace/items/{id}/clips/upload). $content is the
+     * raw file bytes; the clip enters Mercado Livre moderation (24-48h).
+     */
+    public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array;
 }

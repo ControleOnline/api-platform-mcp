@@ -20,7 +20,7 @@ final class McpMercadoLivreToolsTest extends TestCase
 {
     private const NEW_WRITE_TOOLS = [
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
-        'mercadolivre_update_item_status', 'mercadolivre_sync_item',
+        'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -165,6 +165,38 @@ final class McpMercadoLivreToolsTest extends TestCase
             ['updateItemStatus', [7, 'MLB123', 'closed']],
             ['syncItem', [7, 'MLB123']],
         ], $provider->calls);
+    }
+
+    public function testClipToolsReadUploadAndValidation(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+        self::assertArrayHasKey('mercadolivre_get_item_clips', $tools);
+        self::assertSame(['company_id', 'item_id', 'filename', 'video_base64'], $tools['mercadolivre_upload_item_clip']['inputSchema']['required']);
+
+        $video = "\x00\x00\x00\x18ftypmp42" . str_repeat("\x00", 32);
+        $this->assertOk($this->call($service, 'mercadolivre_get_item_clips', ['company_id' => 7, 'item_id' => 'MLB123']));
+        $this->assertOk($this->call($service, 'mercadolivre_upload_item_clip', [
+            'company_id' => 7, 'item_id' => 'MLB123', 'filename' => 'clip.mp4',
+            'video_base64' => base64_encode($video),
+        ]));
+        self::assertSame([
+            ['getItemClips', [7, 'MLB123']],
+            ['uploadItemClip', [7, 'MLB123', 'clip.mp4', $video, null]],
+        ], $provider->calls);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_upload_item_clip', [
+            'company_id' => 7, 'item_id' => 'MLB123', 'filename' => 'clip.txt', 'video_base64' => base64_encode($video),
+        ]), 'filename');
+        $this->assertToolError($this->call($service, 'mercadolivre_upload_item_clip', [
+            'company_id' => 7, 'item_id' => 'MLB123', 'filename' => 'clip.mp4', 'video_base64' => '!!!not-base64!!!',
+        ]), 'base64');
+        $this->assertToolError($this->call($service, 'mercadolivre_upload_item_clip', [
+            'company_id' => 7, 'item_id' => 'MLB123', 'filename' => 'clip.mp4',
+            'video_base64' => base64_encode(str_repeat('x', McpBusinessTools::MERCADOLIVRE_CLIP_MAX_BYTES + 1)),
+        ]), 'MB MCP upload limit');
+        self::assertCount(2, $provider->calls);
     }
 
     public function testOauthTokenWithoutWriteScopeGetsToolErrorAndSessionStaysUsable(): void
@@ -324,6 +356,8 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function updateItemDescription(int $companyId, string $itemId, string $plainText): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function updateItemStatus(int $companyId, string $itemId, string $status): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function syncItem(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getItemClips(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
 
     private function record(string $method, array $args): array
     {
