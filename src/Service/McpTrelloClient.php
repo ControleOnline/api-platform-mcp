@@ -13,8 +13,14 @@ use Doctrine\ORM\EntityManagerInterface;
  * Server-only env: TRELLO_API_KEY (app key) and TRELLO_API_SECRET (app secret: signs the webhooks and the OAuth
  * state). TRELLO_PUBLIC_URL (default https://api.controleonline.com) builds the callback and webhook URLs.
  *
- * The company token lives in the private config "TRELLO" ({"TOKEN", "MEMBER", "OPEN_LIST", "REOPEN_LIST"}), the
- * same per-company JSON bundle pattern of the other integrations. A company that only connected Trello as its
+ * The company token lives in the private config "TRELLO" ({"TOKEN", "MEMBER", "OPEN_LIST", "REOPEN_LIST", "BOARDS",
+ * "WEBHOOK_KEY"}), the same per-company JSON bundle pattern of the other integrations.
+ *
+ * Security (Security review of #166): the app secret and key are shared by every company and the key is public, so
+ * neither proves which company an event or a token belongs to. Therefore:
+ * - the OAuth state carries a single-use nonce kept in the company config, and the callback only stores the token as
+ *   PENDING; it becomes active when the person who started the flow confirms the Trello member (confirm());
+ * - webhook URLs carry a random per-company WEBHOOK_KEY and events are accepted only for the registered BOARDS. A company that only connected Trello as its
  * ticket manager (TICKET_TRELLO, app-community#1819) is reused as a fallback.
  */
 class McpTrelloClient
@@ -27,6 +33,9 @@ class McpTrelloClient
     /** Trello ids are 24 hex chars; short links are 8 alphanumerics. */
     public const ID = '/^[0-9a-fA-F]{24}$/';
     private const STATE_TTL = 1800;
+    private const NONCE = '/^[0-9a-f]{32}$/';
+    private const HOOK_KEY = '/^[0-9a-f]{48}$/';
+    private const NO_PENDING = ['PENDING_TOKEN' => '', 'PENDING_MEMBER' => '', 'PENDING_PEOPLE' => '', 'PENDING_AT' => ''];
 
     /** @var callable(string, string, array<string, mixed>): array{status: int, body: mixed} */
     private $http;
@@ -54,10 +63,44 @@ class McpTrelloClient
         return rtrim(self::env('TRELLO_PUBLIC_URL') ?: 'https://api.controleonline.com', '/');
     }
 
-    public static function webhookUrl(int $companyId): string
+    /**
+     * The secret per-company key in the URL is what ties a webhook to the company: anyone holding a Trello token of
+     * the shared app gets validly signed events, so the signature alone only proves the event came from Trello.
+     */
+    public static function webhookUrl(int $companyId, string $hookKey): string
     {
-        // The company goes in the URL: Trello signs body + callback URL, so it cannot be forged.
-        return self::publicUrl() . self::WEBHOOK_PATH . '?company=' . $companyId;
+        return self::publicUrl() . self::WEBHOOK_PATH . '?company=' . $companyId . '&key=' . rawurlencode($hookKey);
+    }
+
+    /** Random key of the company webhook URL, created once and kept in the private config. */
+    public function webhookKey(People $company): string
+    {
+        $key = $this->settings($company)['WEBHOOK_KEY'] ?? '';
+        if (preg_match(self::HOOK_KEY, $key) !== 1) {
+            $key = bin2hex(random_bytes(24));
+            $this->save($company, ['WEBHOOK_KEY' => $key]);
+        }
+
+        return $key;
+    }
+
+    public static function validHookKey(string $expected, string $given): bool
+    {
+        return preg_match(self::HOOK_KEY, $expected) === 1 && hash_equals($expected, $given);
+    }
+
+    /** @return array<string, string> raw "TRELLO" config of the company (also when it is not connected) */
+    public function settings(?People $company): array
+    {
+        return self::bundle($this->configs->getConfig($company, self::CONFIG_KEY, true));
+    }
+
+    /** @return list<string> boards whose webhook events the company accepts */
+    public static function boards(array $settings): array
+    {
+        $ids = array_merge(explode(',', $settings['BOARDS'] ?? ''), [$settings['BOARD'] ?? '']);
+
+        return array_values(array_unique(array_filter(array_map('trim', $ids), static fn ($id) => preg_match(self::ID, $id) === 1)));
     }
 
     /**
@@ -67,7 +110,7 @@ class McpTrelloClient
      */
     public function credentials(?People $company): ?array
     {
-        $settings = self::bundle($this->configs->getConfig($company, self::CONFIG_KEY, true));
+        $settings = $this->settings($company);
         if (($settings['TOKEN'] ?? '') !== '' && self::appKey() !== '') {
             return ['key' => self::appKey(), 'token' => $settings['TOKEN'], 'settings' => $settings];
         }
@@ -115,13 +158,19 @@ class McpTrelloClient
         return $response['body'];
     }
 
-    /** Trello authorize URL for the company; the token comes back in the fragment of the callback. */
-    public function authorizeUrl(int $companyId, int $peopleId, ?int $now = null): string
+    /**
+     * Trello authorize URL for the company; the token comes back in the fragment of the callback. A new link replaces
+     * the nonce of the previous one, so only the latest link works, and only once.
+     */
+    public function authorizeUrl(People $company, int $peopleId, ?int $now = null): string
     {
         if (!self::enabled()) {
             throw new \RuntimeException('Trello app is not configured on the server (TRELLO_API_KEY / TRELLO_API_SECRET).');
         }
-        $returnUrl = self::publicUrl() . self::CALLBACK_PATH . '?state=' . rawurlencode(self::state($companyId, $peopleId, $now));
+        $nonce = bin2hex(random_bytes(16));
+        $this->save($company, ['STATE_NONCE' => $nonce]);
+        $state = self::state((int) $company->getId(), $peopleId, $nonce, $now);
+        $returnUrl = self::publicUrl() . self::CALLBACK_PATH . '?state=' . rawurlencode($state);
 
         return 'https://trello.com/1/authorize?' . http_build_query([
             'key' => self::appKey(),
@@ -134,26 +183,39 @@ class McpTrelloClient
         ]);
     }
 
-    /** Signed, short-lived state binding the authorization to the company and the person who started it. */
-    public static function state(int $companyId, int $peopleId, ?int $now = null): string
+    /** Signed, short-lived state binding the authorization to the company, the person and a single-use nonce. */
+    public static function state(int $companyId, int $peopleId, string $nonce, ?int $now = null): string
     {
-        $payload = $companyId . '.' . $peopleId . '.' . ($now ?? time());
+        $payload = $companyId . '.' . $peopleId . '.' . ($now ?? time()) . '.' . $nonce;
 
         return $payload . '.' . self::sign('state:' . $payload);
     }
 
-    /** @return array{company: int, people: int}|null */
+    /** @return array{company: int, people: int, nonce: string}|null */
     public static function verifyState(string $state, ?int $now = null): ?array
     {
-        if (preg_match('/^(\d+)\.(\d+)\.(\d+)\.([A-Za-z0-9_-]+)$/', $state, $m) !== 1 || self::env('TRELLO_API_SECRET') === '') {
+        if (preg_match('/^(\d+)\.(\d+)\.(\d+)\.([0-9a-f]{32})\.([A-Za-z0-9_-]+)$/', $state, $m) !== 1 || self::env('TRELLO_API_SECRET') === '') {
             return null;
         }
-        $payload = "{$m[1]}.{$m[2]}.{$m[3]}";
-        if (!hash_equals(self::sign('state:' . $payload), $m[4]) || abs(($now ?? time()) - (int) $m[3]) > self::STATE_TTL) {
+        $payload = "{$m[1]}.{$m[2]}.{$m[3]}.{$m[4]}";
+        $age = ($now ?? time()) - (int) $m[3];
+        if (!hash_equals(self::sign('state:' . $payload), $m[5]) || $age < 0 || $age > self::STATE_TTL) {
             return null;
         }
 
-        return ['company' => (int) $m[1], 'people' => (int) $m[2]];
+        return ['company' => (int) $m[1], 'people' => (int) $m[2], 'nonce' => $m[4]];
+    }
+
+    /** Burns the nonce of the company: true only on the first use of the latest connect link. */
+    public function consumeState(People $company, string $nonce): bool
+    {
+        $current = $this->settings($company)['STATE_NONCE'] ?? '';
+        if (preg_match(self::NONCE, $current) !== 1 || !hash_equals($current, $nonce)) {
+            return false;
+        }
+        $this->save($company, ['STATE_NONCE' => '']);
+
+        return true;
     }
 
     /**
@@ -172,11 +234,12 @@ class McpTrelloClient
     }
 
     /**
-     * Validates the token on Trello and saves it as the company "TRELLO" private config.
+     * Validates the token on Trello and keeps it as PENDING in the company "TRELLO" private config. The active token
+     * is untouched until confirm(): whoever approved on Trello may not be the person who started the flow.
      *
      * @return array{member: string, name: string}
      */
-    public function connect(People $company, string $token): array
+    public function connect(People $company, string $token, int $peopleId, ?int $now = null): array
     {
         if (preg_match('/^[A-Za-z0-9]{32,128}$/', $token) !== 1) {
             throw new \InvalidArgumentException('Invalid Trello token.');
@@ -186,9 +249,28 @@ class McpTrelloClient
         if ($member === '') {
             throw new \RuntimeException('Trello did not confirm the token.');
         }
-        $this->save($company, ['TOKEN' => $token, 'MEMBER' => $member]);
+        $this->save($company, ['PENDING_TOKEN' => $token, 'PENDING_MEMBER' => $member, 'PENDING_PEOPLE' => (string) $peopleId, 'PENDING_AT' => (string) ($now ?? time())]);
 
         return ['member' => $member, 'name' => (string) ($me['fullName'] ?? $member)];
+    }
+
+    /**
+     * Activates the pending token. Only the person who started the flow can do it, within the state TTL, naming the
+     * Trello member they expect to have connected.
+     */
+    public function confirm(People $company, int $peopleId, string $member, ?int $now = null): string
+    {
+        $s = $this->settings($company);
+        $age = ($now ?? time()) - (int) ($s['PENDING_AT'] ?? 0);
+        if (($s['PENDING_TOKEN'] ?? '') === '' || (int) ($s['PENDING_PEOPLE'] ?? 0) !== $peopleId || $peopleId < 1 || $age < 0 || $age > self::STATE_TTL) {
+            throw new \InvalidArgumentException('There is no pending Trello connection started by you. Use trello_connect_url again.');
+        }
+        if (mb_strtolower(trim($member)) !== mb_strtolower($s['PENDING_MEMBER'] ?? '')) {
+            throw new \InvalidArgumentException('The pending Trello connection belongs to another member. Check trello_status.');
+        }
+        $this->save($company, ['TOKEN' => $s['PENDING_TOKEN'], 'MEMBER' => $s['PENDING_MEMBER']] + self::NO_PENDING);
+
+        return $s['PENDING_MEMBER'];
     }
 
     /** @param array<string, string> $values merged into the company "TRELLO" private config */

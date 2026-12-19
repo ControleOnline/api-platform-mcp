@@ -25,6 +25,9 @@ final class McpTrelloToolsTest extends TestCase
     /** @var list<array{status: int, body: mixed}> */
     private array $responses = [];
     private ?string $saved = null;
+    /** @var array<string, mixed> configs of the company, updated by every save() */
+    private array $store = [];
+    private const KEY = '0123456789abcdef0123456789abcdef0123456789abcdef';
 
     protected function setUp(): void
     {
@@ -40,12 +43,14 @@ final class McpTrelloToolsTest extends TestCase
 
     private function client(array $configs = ['TRELLO' => ['TOKEN' => 'companytoken', 'MEMBER' => 'kim']]): McpTrelloClient
     {
+        $this->store = $configs;
         $service = $this->createMock(ConfigService::class);
-        $service->method('getConfig')->willReturnCallback(static fn ($p, string $key, bool $json = false) => $configs[$key] ?? null);
+        $service->method('getConfig')->willReturnCallback(fn ($p, string $key, bool $json = false) => $this->store[$key] ?? null);
         $config = $this->createMock(Config::class);
-        $config->method('getConfigValue')->willReturn('{"OPEN_LIST":"Ready"}');
+        $config->method('getConfigValue')->willReturnCallback(fn () => json_encode($this->store['TRELLO'] ?? new \stdClass()));
         $config->method('setConfigValue')->willReturnCallback(function (string $v) use ($config) {
             $this->saved = $v;
+            $this->store['TRELLO'] = json_decode($v, true);
 
             return $config;
         });
@@ -78,7 +83,7 @@ final class McpTrelloToolsTest extends TestCase
         $read = array_column($this->tools()->definitions(false), 'name');
         $all = array_column($this->tools()->definitions(true), 'name');
 
-        self::assertSame(['trello_status', 'trello_connect_url', 'trello_boards', 'trello_board', 'trello_cards', 'trello_card'], $read);
+        self::assertSame(['trello_status', 'trello_connect_url', 'trello_confirm_connection', 'trello_boards', 'trello_board', 'trello_cards', 'trello_card'], $read);
         self::assertSame([...$read, ...McpTrelloTools::WRITES], $all);
         foreach ($this->tools()->definitions(true) as $tool) {
             self::assertContains('company_id', $tool['inputSchema']['required']);
@@ -142,23 +147,38 @@ final class McpTrelloToolsTest extends TestCase
         self::assertSame('commentCard', $this->calls[0][2]['query']['actions']);
     }
 
-    public function testRegisterWebhookPointsToCompanyCallbackAndSavesIt(): void
+    public function testRegisterWebhookUsesSecretCompanyKeyAndSavesTheBoard(): void
     {
+        $client = $this->client();
         $this->responses[] = ['status' => 200, 'body' => ['id' => 'w1', 'active' => true, 'callbackURL' => 'x']];
-        $this->tools()->call('trello_register_webhook', ['company_id' => 7, 'board_id' => self::BOARD], true);
+        $result = $this->tools(true, $client)->call('trello_register_webhook', ['company_id' => 7, 'board_id' => self::BOARD], true);
 
-        self::assertSame('https://api.controleonline.com/integrations/trello/webhook?company=7', $this->calls[0][2]['json']['callbackURL']);
-        self::assertSame(['OPEN_LIST' => 'Ready', 'BOARD' => self::BOARD, 'WEBHOOK' => 'w1'], json_decode((string) $this->saved, true));
+        $key = $this->store['TRELLO']['WEBHOOK_KEY'];
+        self::assertMatchesRegularExpression('/^[0-9a-f]{48}$/', $key);
+        self::assertSame('https://api.controleonline.com/integrations/trello/webhook?company=7&key=' . $key, $this->calls[0][2]['json']['callbackURL']);
+        self::assertSame([self::BOARD, self::BOARD, 'w1'], [$this->store['TRELLO']['BOARD'], $this->store['TRELLO']['BOARDS'], $this->store['TRELLO']['WEBHOOK']]);
+        self::assertStringNotContainsString($key, (string) json_encode($result));
+
+        // A second board is added to the list and the company key is reused.
+        $this->tools(true, $client)->call('trello_register_webhook', ['company_id' => 7, 'board_id' => self::LIST], true);
+        self::assertSame($key, $this->store['TRELLO']['WEBHOOK_KEY']);
+        self::assertSame(self::BOARD . ',' . self::LIST, $this->store['TRELLO']['BOARDS']);
     }
 
-    public function testStatusNeverReturnsToken(): void
+    public function testStatusNeverReturnsTokensOrWebhookKey(): void
     {
-        $status = $this->tools()->call('trello_status', ['company_id' => 7], false);
+        $client = $this->client(['TRELLO' => ['TOKEN' => 'companytoken', 'MEMBER' => 'kim', 'WEBHOOK_KEY' => self::KEY, 'BOARDS' => self::BOARD,
+            'PENDING_TOKEN' => 'pendingtoken', 'PENDING_MEMBER' => 'ana', 'PENDING_PEOPLE' => '3', 'PENDING_AT' => (string) time()]]);
+        $status = $this->tools(true, $client)->call('trello_status', ['company_id' => 7], false);
 
         self::assertTrue($status['connected']);
+        self::assertSame(['kim', 'ana', true], [$status['member'], $status['pending_member'], $status['pending_started_by_you']]);
         self::assertSame('Ready', $status['open_list']);
         self::assertSame('Deploy', $status['reopen_list']);
-        self::assertStringNotContainsString('companytoken', (string) json_encode($status));
+        self::assertSame([self::BOARD], $status['webhook_boards']);
+        foreach (['companytoken', 'pendingtoken', self::KEY] as $secret) {
+            self::assertStringNotContainsString($secret, (string) json_encode($status));
+        }
     }
 
     public function testLegacyTicketTrelloCredentialsAreReused(): void
@@ -169,41 +189,94 @@ final class McpTrelloToolsTest extends TestCase
         self::assertNull($this->client([])->credentials($this->createMock(People::class)));
     }
 
-    public function testConnectUrlCarriesSignedStateThatExpires(): void
+    public function testConnectUrlCarriesSignedSingleUseStateThatExpires(): void
     {
-        $url = $this->tools()->call('trello_connect_url', ['company_id' => 7], false)['url'];
+        $client = $this->client();
+        $url = $this->tools(true, $client)->call('trello_connect_url', ['company_id' => 7], false)['url'];
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         parse_str((string) parse_url($query['return_url'], PHP_URL_QUERY), $return);
 
         self::assertStringStartsWith('https://trello.com/1/authorize?', $url);
         self::assertSame(['appkey', 'read,write', 'fragment'], [$query['key'], $query['scope'], $query['callback_method']]);
         self::assertStringStartsWith('https://api.controleonline.com/integrations/trello/oauth/callback?state=', $query['return_url']);
-        self::assertSame(['company' => 7, 'people' => 3], McpTrelloClient::verifyState($return['state']));
+        $state = McpTrelloClient::verifyState($return['state']);
+        self::assertSame(['company' => 7, 'people' => 3, 'nonce' => $this->store['TRELLO']['STATE_NONCE']], $state);
         self::assertNull(McpTrelloClient::verifyState($return['state'], time() + 3600));
+        self::assertNull(McpTrelloClient::verifyState($return['state'], time() - 60), 'a state from the future is refused');
         self::assertNull(McpTrelloClient::verifyState(str_replace('7.3.', '8.3.', $return['state'])));
+
+        $company = $this->createMock(People::class);
+        self::assertTrue($client->consumeState($company, $state['nonce']));
+        self::assertFalse($client->consumeState($company, $state['nonce']), 'a state is used only once');
     }
 
-    public function testConnectValidatesTokenOnTrelloAndSavesIt(): void
+    public function testNewConnectLinkInvalidatesThePreviousOne(): void
     {
-        $this->responses[] = ['status' => 200, 'body' => ['id' => 'm', 'username' => 'kim', 'fullName' => 'Luiz Kim']];
-        $member = $this->client([])->connect($this->createMock(People::class), str_repeat('a', 64));
+        $client = $this->client();
+        $company = $this->createMock(People::class);
+        $company->method('getId')->willReturn(7);
+        $first = McpTrelloClient::verifyState(self::stateOf($client->authorizeUrl($company, 3)));
+        $second = McpTrelloClient::verifyState(self::stateOf($client->authorizeUrl($company, 3)));
 
-        self::assertSame(['member' => 'kim', 'name' => 'Luiz Kim'], $member);
+        self::assertFalse($client->consumeState($company, $first['nonce']));
+        self::assertTrue($client->consumeState($company, $second['nonce']));
+    }
+
+    private static function stateOf(string $url): string
+    {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        parse_str((string) parse_url($query['return_url'], PHP_URL_QUERY), $return);
+
+        return $return['state'];
+    }
+
+    public function testConnectKeepsTokenPendingAndActiveTokenUntouched(): void
+    {
+        $this->responses[] = ['status' => 200, 'body' => ['id' => 'm', 'username' => 'ana', 'fullName' => 'Ana']];
+        $client = $this->client();
+        $member = $client->connect($this->createMock(People::class), str_repeat('a', 64), 3);
+
+        self::assertSame(['member' => 'ana', 'name' => 'Ana'], $member);
         self::assertSame('https://api.trello.com/1/members/me', $this->calls[0][1]);
-        self::assertSame(str_repeat('a', 64), json_decode((string) $this->saved, true)['TOKEN']);
+        self::assertSame(['companytoken', 'kim'], [$this->store['TRELLO']['TOKEN'], $this->store['TRELLO']['MEMBER']]);
+        self::assertSame([str_repeat('a', 64), 'ana', '3'], [$this->store['TRELLO']['PENDING_TOKEN'], $this->store['TRELLO']['PENDING_MEMBER'], $this->store['TRELLO']['PENDING_PEOPLE']]);
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->client([])->connect($this->createMock(People::class), 'bad token');
+        $client->connect($this->createMock(People::class), 'bad token', 3);
+    }
+
+    /** @return array<string, array<string, string>> */
+    private static function pending(int $at): array
+    {
+        return ['TRELLO' => ['TOKEN' => 'old', 'MEMBER' => 'kim', 'PENDING_TOKEN' => 'newtoken', 'PENDING_MEMBER' => 'ana', 'PENDING_PEOPLE' => '3', 'PENDING_AT' => (string) $at]];
+    }
+
+    public function testOnlyThePersonWhoStartedCanConfirmTheExpectedMember(): void
+    {
+        $company = $this->createMock(People::class);
+        foreach ([[4, 'ana', time()], [3, 'kim', time()], [3, 'ana', time() - 3600]] as [$people, $member, $at]) {
+            $client = $this->client(self::pending($at));
+            try {
+                $client->confirm($company, $people, $member);
+                self::fail("confirm must be refused for people {$people}, member {$member}");
+            } catch (\InvalidArgumentException) {
+                self::assertSame('old', $this->store['TRELLO']['TOKEN']);
+            }
+        }
+
+        $result = $this->tools(true, $this->client(self::pending(time())))->call('trello_confirm_connection', ['company_id' => 7, 'member' => 'ANA'], false);
+        self::assertSame(['connected' => true, 'member' => 'ana'], $result);
+        self::assertSame(['newtoken', 'ana', ''], [$this->store['TRELLO']['TOKEN'], $this->store['TRELLO']['MEMBER'], $this->store['TRELLO']['PENDING_TOKEN']]);
     }
 
     public function testWebhookSignature(): void
     {
         $body = '{"action":{}}';
-        $url = McpTrelloClient::webhookUrl(7);
+        $url = McpTrelloClient::webhookUrl(7, self::KEY);
         $signature = base64_encode(hash_hmac('sha1', $body . $url, 'appsecret', true));
 
         self::assertTrue(McpTrelloClient::validWebhookSignature($body, $url, $signature));
-        self::assertFalse(McpTrelloClient::validWebhookSignature($body, McpTrelloClient::webhookUrl(8), $signature));
+        self::assertFalse(McpTrelloClient::validWebhookSignature($body, McpTrelloClient::webhookUrl(8, self::KEY), $signature));
         self::assertFalse(McpTrelloClient::validWebhookSignature($body . ' ', $url, $signature));
         self::assertFalse(McpTrelloClient::validWebhookSignature($body, $url, ''));
     }
