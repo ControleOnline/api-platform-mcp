@@ -1,34 +1,27 @@
 {
-  "version": "1.0.85",
+  "version": "1.0.86",
   "rc": 1,
-  "branch": "rc/1.0.85-rc.1",
-  "baseMaster": "d2a61cdb25cf4171885d517753ad4bbad9ea2ec3",
-  "baseTag": "v1.0.83",
+  "branch": "rc/1.0.86-rc.1",
+  "baseMaster": "044fffaea6f79ef1bff6a71ffac2fd119aeb0db3",
+  "baseTag": "v1.0.85",
   "tasks": [
-    1768,
-    166
+    518
   ],
   "taskRepositories": {
-    "1768": "ControleOnline/app-community",
-    "166": "ControleOnline/api-platform-mcp"
+    "518": "ControleOnline/api-community"
   },
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "89e2a7c518029c3b3115483da8b32a16534ee1ca"
+    "ControleOnline/api-platform-mcp": "9184cde38d24aeeff5990dc6c4e5c1d2ef820bff"
   },
   "integration": [
     {
-      "task": 1768,
-      "source": "rc/1.0.84-rc.1 (3b39e5c, 3e3a684)",
-      "result": "9258ba1692de646566bca04a7bee9dca95fc75f8"
-    },
-    {
-      "task": 166,
-      "source": "task-166 @7672283 (abd2ccd, 7672283)",
-      "result": "89e2a7c518029c3b3115483da8b32a16534ee1ca"
+      "task": 518,
+      "source": "task-206 @19de457 (b4c5cb2)",
+      "result": "9184cde38d24aeeff5990dc6c4e5c1d2ef820bff"
     }
   ],
   "validation": {
-    "rc1": "Single mcp RC for the api-community 1.10.321-rc.1 composition (CTO order 2026-12-19 20:10 -03). Clean cherry-picks of #1768 (same patches as 1.0.84-rc.1) and #166 (task-166 @7672283, QA/Security accepted) on master v1.0.83. Suite runs inside api-community (standalone module lacks Symfony deps)."
+    "rc1": "Single-task mcp RC on master v1.0.85: clean cherry-pick of b4c5cb2 (per-step latency log, api-community#518; QA and Security accepted). php -l clean; McpChatLatencyTest runs inside api-community (standalone module lacks Symfony deps)."
   }
 }
