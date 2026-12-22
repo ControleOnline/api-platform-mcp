@@ -18,7 +18,7 @@ final class McpBusinessTools
         'mercadolivre_import_orders', 'mercadolivre_import_products',
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
-        'mercadolivre_set_pricing_automation',
+        'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -73,6 +73,7 @@ final class McpBusinessTools
             ['mercadolivre_get_pricing_automation', 'Reads the Mercado Livre price automation of a listing (GET /pricing-automation/items/{item}/automation and /rules): current rule, minimum and maximum price, and the rules available for the listing. has_automation=false means the listing has none yet.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
             ['mercadolivre_get_price_to_win', 'Reads the catalog competition of a Mercado Livre listing live (GET /items/{item}/price_to_win): status (winning, competing = losing to a competitor, sharing_first_place, or no_data when the listing is outside the catalog or Mercado Livre has no reading: never reported as winning), our price, the price to win, the difference, the best competitor (price, free shipping) and the opportunity/boost conditions. With include_offers=true it also lists the offers of the other sellers of the catalog product. Read-only: it changes no price.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'include_offers' => ['type' => 'boolean', 'default' => false]], ['company_id', 'item_id']],
             ['mercadolivre_list_losing_items', 'Lists the competition of the catalog listings of the company from the stored readings (scheduled sync): counts per status and the listings of the chosen status, by default the ones LOSING to a competitor, biggest gap to win first, with our price, price to win, best competitor, configured minimum price and reading date. refresh=true first reads the listings with the oldest reading (rate limited, up to 60 per call). Never changes a price.', $company + ['status' => ['type' => 'string', 'enum' => ['losing', 'sharing_first_place', 'winning', 'no_data', 'all'], 'default' => 'losing'], 'refresh' => ['type' => 'boolean', 'default' => false], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'default' => 100]], ['company_id']],
+            ['mercadolivre_get_catalog_eligibility', 'Reads the catalog eligibility of 1 to 20 Mercado Livre listings (GET /items/{item}/catalog_listing_eligibility, or /multiget/catalog_listing_eligibility for several): status READY_FOR_OPTIN (can be opted into the catalog), ALREADY_OPTED_IN, COMPETING, PRODUCT_INACTIVE, NOT_ELIGIBLE, CLOSED or unknown (never reported as eligible), per variation when the listing has variations, with counts per status. Read-only. Use it before mercadolivre_optin_catalog_listing.', $company + ['item_ids' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 20, 'items' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$'], 'description' => 'Mercado Livre item ids, e.g. MLB1234567890.']], ['company_id', 'item_ids']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -140,6 +141,12 @@ final class McpBusinessTools
                     'max_price' => ['type' => 'number', 'exclusiveMinimum' => 0],
                     'rule_id' => ['type' => 'string', 'enum' => ['INT', 'INT_EXT'], 'description' => 'Optional; defaults to the current rule or the best one offered.'],
                 ], 'required' => ['company_id', 'item_id', 'min_price'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_optin_catalog_listing',
+                'description' => 'Opts a traditional Mercado Livre listing into the catalog (POST /items/catalog_listings with item_id, catalog_product_id and, for listings with variations, variation_id: one call per variation). It only sends when the eligibility read right before says READY_FOR_OPTIN, reads again after, answers with before and after (and the new catalog item id) and logs the change. catalog_product_id must be the catalog product whose datasheet matches what is being sold: the seller confirms it. It changes no price. Read mercadolivre_get_catalog_eligibility first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'catalog_product_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Catalog product id, e.g. MLB12345678.'],
+                    'variation_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Required when the listing has variations.'],
+                ], 'required' => ['company_id', 'item_id', 'catalog_product_id'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -305,6 +312,8 @@ final class McpBusinessTools
             'mercadolivre_upload_item_clip' => $this->mercadoLivreUploadItemClip($arguments),
             'mercadolivre_get_price_to_win' => $this->mercadoLivreGetPriceToWin($arguments),
             'mercadolivre_list_losing_items' => $this->mercadoLivreListLosingItems($arguments),
+            'mercadolivre_get_catalog_eligibility' => $this->mercadoLivreGetCatalogEligibility($arguments),
+            'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
             'marketing_connect_status' => $this->marketing()->connectStatus($this->marketingCompanyId($arguments)),
@@ -529,6 +538,42 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->listCompetition($this->mercadoLivreCompanyId($arguments), $status, $refresh, $limit);
+    }
+
+    private function mercadoLivreGetCatalogEligibility(array $arguments): array
+    {
+        $ids = $arguments['item_ids'] ?? null;
+        if (!is_array($ids) || !array_is_list($ids) || $ids === [] || count($ids) > 20) {
+            throw new \InvalidArgumentException('item_ids must be a list of 1 to 20 item ids');
+        }
+        $clean = [];
+        foreach ($ids as $id) {
+            if (!is_string($id)) {
+                throw new \InvalidArgumentException('item_ids must contain only item ids');
+            }
+            $clean[] = $this->mercadoLivreId(trim($id), 'item_ids');
+        }
+
+        return $this->mercadoLivre()->getCatalogEligibility($this->mercadoLivreCompanyId($arguments), array_values(array_unique($clean)));
+    }
+
+    private function mercadoLivreOptInCatalogListing(array $arguments): array
+    {
+        $product = $arguments['catalog_product_id'] ?? null;
+        if (!is_string($product)) {
+            throw new \InvalidArgumentException('catalog_product_id is required');
+        }
+        $variation = $arguments['variation_id'] ?? null;
+        if ($variation !== null && (!is_int($variation) || $variation < 1)) {
+            throw new \InvalidArgumentException('variation_id must be an integer greater than zero');
+        }
+
+        return $this->mercadoLivre()->optInCatalogListing(
+            $this->mercadoLivreCompanyId($arguments),
+            $this->mercadoLivreItemId($arguments),
+            $this->mercadoLivreId(trim($product), 'catalog_product_id'),
+            $variation
+        );
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array
