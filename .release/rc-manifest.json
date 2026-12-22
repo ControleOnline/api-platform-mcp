@@ -1,25 +1,33 @@
 {
   "version": "1.0.87",
-  "rc": 1,
-  "branch": "rc/1.0.87-rc.1",
+  "rc": 2,
+  "branch": "rc/1.0.87-rc.2",
   "baseMaster": "6530f383fd6cd9020a0f7ff3abb23a409e64937b",
   "baseTag": "v1.0.86",
   "tasks": [
+    407,
     427
   ],
   "taskRepository": "ControleOnline/api-platform-integration",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "a79745213d1a514b7d208f9c00fc2c98527b8f84"
+    "ControleOnline/api-platform-mcp": "635fbbddc486d645f965443fa4a460c2e04f0be5"
   },
   "integration": [
     {
       "task": 427,
       "source": "task-427 @6157539 (cherry-pick -x; PR em dev)",
       "result": "a79745213d1a514b7d208f9c00fc2c98527b8f84"
+    },
+    {
+      "task": 407,
+      "source": "task-407 @71d3a54 (cherry-pick -x; PR #254 em dev)",
+      "result": "635fbbddc486d645f965443fa4a460c2e04f0be5"
     }
   ],
   "validation": {
-    "rc1": "Preço mínimo/automação de preços do Mercado Livre (api-platform-integration#427, épico #415). Cherry-pick -x apenas do commit da task; testes unitários verdes (CI do PR em dev)."
-  }
+    "rc1": "Preço mínimo/automação de preços do Mercado Livre (api-platform-integration#427, épico #415). Cherry-pick -x apenas do commit da task; testes unitários verdes (CI do PR em dev).",
+    "rc2": "Tool MCP mercadolivre_get_order_finance (api-platform-integration#407). Staging (rc/1.0.87-rc.1) + cherry-pick -x apenas do commit da task; testes unitários verdes."
+  },
+  "preserves": "rc/1.0.87-rc.1 (staging: api-platform-integration#427)"
 }
