@@ -18,6 +18,7 @@ final class McpBusinessTools
         'mercadolivre_import_orders', 'mercadolivre_import_products',
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
+        'mercadolivre_set_pricing_automation',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -68,6 +69,7 @@ final class McpBusinessTools
             ['mercadolivre_get_order', 'Reads an order visible to the connected seller.', $company + ['order_id' => ['type' => 'string', 'minLength' => 1]], ['company_id', 'order_id']],
             ['mercadolivre_search_orders', 'Lists recent Mercado Livre orders for the connected seller.', $company + ['offset' => ['type' => 'integer', 'minimum' => 0], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50], 'status' => ['type' => 'string']], ['company_id']],
             ['mercadolivre_get_item_clips', 'Lists the clips (short vertical videos) of a Mercado Livre listing with moderation status per site. Check it 24-48h after mercadolivre_upload_item_clip.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_pricing_automation', 'Reads the Mercado Livre price automation of a listing (GET /pricing-automation/items/{item}/automation and /rules): current rule, minimum and maximum price, and the rules available for the listing. has_automation=false means the listing has none yet.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -128,6 +130,13 @@ final class McpBusinessTools
                     'status' => ['type' => 'string', 'enum' => ['active', 'paused', 'closed']],
                     'confirm_close' => ['type' => 'boolean', 'default' => false],
                 ], 'required' => ['company_id', 'item_id', 'status'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_set_pricing_automation',
+                'description' => 'Sets the minimum (and maximum) price of the Mercado Livre price automation of a listing: updates the existing automation (PUT) or creates it (POST) with the rule given or the one Mercado Livre offers (INT / INT_EXT). Nothing is sent when the range already matches. min_price must be > 0 and max_price > min_price (omitted max_price keeps the current maximum when it is above the minimum). The answer carries before and after, and the change is logged. Read mercadolivre_get_pricing_automation first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'min_price' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                    'max_price' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                    'rule_id' => ['type' => 'string', 'enum' => ['INT', 'INT_EXT'], 'description' => 'Optional; defaults to the current rule or the best one offered.'],
+                ], 'required' => ['company_id', 'item_id', 'min_price'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -290,6 +299,8 @@ final class McpBusinessTools
             'mercadolivre_sync_item' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->syncItem($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_get_item_clips' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getItemClips($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_upload_item_clip' => $this->mercadoLivreUploadItemClip($arguments),
+            'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
+            'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
             'marketing_connect_status' => $this->marketing()->connectStatus($this->marketingCompanyId($arguments)),
             'marketing_ga4_report' => $this->marketing()->ga4Report($this->marketingCompanyId($arguments), $this->marketingReportArgs($arguments)),
             'marketing_ads_campaigns' => $this->marketing()->adsCampaigns($this->marketingCompanyId($arguments)),
@@ -487,6 +498,30 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->updateItemStatus($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $status);
+    }
+
+    private function mercadoLivreSetPricingAutomation(array $arguments): array
+    {
+        $min = $arguments['min_price'] ?? null;
+        $max = $arguments['max_price'] ?? null;
+        if (!is_int($min) && !is_float($min) || $min <= 0) {
+            throw new \InvalidArgumentException('min_price must be a number greater than zero');
+        }
+        if ($max !== null && (!(is_int($max) || is_float($max)) || $max <= $min)) {
+            throw new \InvalidArgumentException('max_price must be a number greater than min_price');
+        }
+        $rule = $arguments['rule_id'] ?? null;
+        if ($rule !== null && !in_array($rule, ['INT', 'INT_EXT'], true)) {
+            throw new \InvalidArgumentException('rule_id must be INT or INT_EXT');
+        }
+
+        return $this->mercadoLivre()->setPricingAutomation(
+            $this->mercadoLivreCompanyId($arguments),
+            $this->mercadoLivreItemId($arguments),
+            (float) $min,
+            $max === null ? null : (float) $max,
+            $rule
+        );
     }
 
     private function mercadoLivreUploadItemClip(array $arguments): array
