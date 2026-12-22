@@ -425,6 +425,15 @@ final class McpServerServiceTest extends TestCase
             public function getFullReport(int $companyId, string $country = 'BR', ?string $shippingUrgency = null, ?string $productTags = null, int $limit = 20, int $offset = 0): array { return []; }
             public function getFullStockAge(int $companyId, string $inventoryId, ?array $rates = null): array { return []; }
             public function syncFullReplenishment(int $companyId, string $country = 'BR'): array { return []; }
+            public function listQuestions(int $companyId, ?string $status = null, ?string $itemId = null, ?string $fromUserId = null, int $limit = 50, int $offset = 0, string $sort = 'DESC'): array { return []; }
+            public function getQuestion(int $companyId, string $questionId): array { return []; }
+            public function answerQuestion(int $companyId, string $questionId, string $text): array { return []; }
+            public function listQuestionBlocklist(int $companyId, int $limit = 50, int $offset = 0): array { return []; }
+            public function blockQuestionBuyer(int $companyId, string $buyerId): array { return []; }
+            public function unblockQuestionBuyer(int $companyId, string $buyerId): array { return []; }
+            public function listUnreadMessages(int $companyId): array { return []; }
+            public function getPackMessages(int $companyId, string $packId, int $limit = 50, int $offset = 0): array { return []; }
+            public function sendPackMessage(int $companyId, string $packId, string $text): array { return []; }
             public function getItemClips(int $companyId, string $itemId): array { return []; }
             public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return []; }
         };
