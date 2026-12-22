@@ -401,6 +401,8 @@ final class McpServerServiceTest extends TestCase
             public function updateItemDescription(int $companyId, string $itemId, string $plainText): array { return []; }
             public function updateItemStatus(int $companyId, string $itemId, string $status): array { return []; }
             public function syncItem(int $companyId, string $itemId): array { return []; }
+            public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return []; }
+            public function listCompetition(int $companyId, ?string $status = "losing", bool $refresh = false, int $limit = 100): array { return []; }
             public function getPricingAutomation(int $companyId, string $itemId): array { return []; }
             public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return []; }
             public function getItemClips(int $companyId, string $itemId): array { return []; }

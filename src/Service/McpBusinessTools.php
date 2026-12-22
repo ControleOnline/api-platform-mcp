@@ -71,6 +71,8 @@ final class McpBusinessTools
             ['mercadolivre_get_order_finance', 'Financial result of a Mercado Livre order: invoices linked to it (sale, marketplace fees, courier, cost of goods, packaging), cost per product and the real profit per item and per order, with checks that the items add up. order_id accepts the local order id or the Mercado Livre order id.', $company + ['order_id' => ['type' => 'string', 'minLength' => 1]], ['company_id', 'order_id']],
             ['mercadolivre_get_item_clips', 'Lists the clips (short vertical videos) of a Mercado Livre listing with moderation status per site. Check it 24-48h after mercadolivre_upload_item_clip.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
             ['mercadolivre_get_pricing_automation', 'Reads the Mercado Livre price automation of a listing (GET /pricing-automation/items/{item}/automation and /rules): current rule, minimum and maximum price, and the rules available for the listing. has_automation=false means the listing has none yet.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_price_to_win', 'Reads the catalog competition of a Mercado Livre listing live (GET /items/{item}/price_to_win): status (winning, competing = losing to a competitor, sharing_first_place, or no_data when the listing is outside the catalog or Mercado Livre has no reading: never reported as winning), our price, the price to win, the difference, the best competitor (price, free shipping) and the opportunity/boost conditions. With include_offers=true it also lists the offers of the other sellers of the catalog product. Read-only: it changes no price.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'include_offers' => ['type' => 'boolean', 'default' => false]], ['company_id', 'item_id']],
+            ['mercadolivre_list_losing_items', 'Lists the competition of the catalog listings of the company from the stored readings (scheduled sync): counts per status and the listings of the chosen status, by default the ones LOSING to a competitor, biggest gap to win first, with our price, price to win, best competitor, configured minimum price and reading date. refresh=true first reads the listings with the oldest reading (rate limited, up to 60 per call). Never changes a price.', $company + ['status' => ['type' => 'string', 'enum' => ['losing', 'sharing_first_place', 'winning', 'no_data', 'all'], 'default' => 'losing'], 'refresh' => ['type' => 'boolean', 'default' => false], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'default' => 100]], ['company_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -301,6 +303,8 @@ final class McpBusinessTools
             'mercadolivre_get_order_finance' => $this->mercadoLivreResource($arguments, 'order_id', fn (int $id, string $key): array => $this->mercadoLivre()->getOrderFinance($id, $key)),
             'mercadolivre_get_item_clips' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getItemClips($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_upload_item_clip' => $this->mercadoLivreUploadItemClip($arguments),
+            'mercadolivre_get_price_to_win' => $this->mercadoLivreGetPriceToWin($arguments),
+            'mercadolivre_list_losing_items' => $this->mercadoLivreListLosingItems($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
             'marketing_connect_status' => $this->marketing()->connectStatus($this->marketingCompanyId($arguments)),
@@ -500,6 +504,31 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->updateItemStatus($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $status);
+    }
+
+    private function mercadoLivreGetPriceToWin(array $arguments): array
+    {
+        $offers = $arguments['include_offers'] ?? false;
+        if (!is_bool($offers)) {
+            throw new \InvalidArgumentException('include_offers must be a boolean');
+        }
+
+        return $this->mercadoLivre()->getPriceToWin($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $offers);
+    }
+
+    private function mercadoLivreListLosingItems(array $arguments): array
+    {
+        $status = $arguments['status'] ?? 'losing';
+        if (!is_string($status) || !in_array($status, ['losing', 'sharing_first_place', 'winning', 'no_data', 'all'], true)) {
+            throw new \InvalidArgumentException('status must be losing, sharing_first_place, winning, no_data or all');
+        }
+        $refresh = $arguments['refresh'] ?? false;
+        $limit = $arguments['limit'] ?? 100;
+        if (!is_bool($refresh) || !is_int($limit) || $limit < 1 || $limit > 500) {
+            throw new \InvalidArgumentException('refresh must be a boolean and limit an integer between 1 and 500');
+        }
+
+        return $this->mercadoLivre()->listCompetition($this->mercadoLivreCompanyId($arguments), $status, $refresh, $limit);
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array

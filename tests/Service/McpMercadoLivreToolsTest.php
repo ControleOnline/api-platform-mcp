@@ -95,6 +95,54 @@ final class McpMercadoLivreToolsTest extends TestCase
         self::assertSame([7, 'MLB123', 50.0, null, null], $provider->calls[2][1]);
     }
 
+    public function testCompetitionToolsAreReadOnlyAndRouteToTheProvider(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        foreach (['mercadolivre_get_price_to_win', 'mercadolivre_list_losing_items'] as $name) {
+            self::assertArrayHasKey($name, $tools);
+            self::assertNotContains($name, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS, 'competition tools never change a price');
+            self::assertFalse($tools[$name]['inputSchema']['additionalProperties']);
+        }
+        self::assertSame(['company_id', 'item_id'], $tools['mercadolivre_get_price_to_win']['inputSchema']['required']);
+        self::assertSame(['company_id'], $tools['mercadolivre_list_losing_items']['inputSchema']['required']);
+        self::assertSame('losing', $tools['mercadolivre_list_losing_items']['inputSchema']['properties']['status']['default']);
+
+        $this->assertOk($this->call($service, 'mercadolivre_get_price_to_win', ['company_id' => 7, 'item_id' => 'MLB123']));
+        $this->assertOk($this->call($service, 'mercadolivre_get_price_to_win', ['company_id' => 7, 'item_id' => 'MLB123', 'include_offers' => true]));
+        $this->assertOk($this->call($service, 'mercadolivre_list_losing_items', ['company_id' => 7]));
+        $this->assertOk($this->call($service, 'mercadolivre_list_losing_items', ['company_id' => 7, 'status' => 'all', 'refresh' => true, 'limit' => 20]));
+
+        self::assertSame(['getPriceToWin', [7, 'MLB123', false]], $provider->calls[0]);
+        self::assertSame([7, 'MLB123', true], $provider->calls[1][1]);
+        self::assertSame(['listCompetition', [7, 'losing', false, 100]], $provider->calls[2]);
+        self::assertSame([7, 'all', true, 20], $provider->calls[3][1]);
+    }
+
+    public function testCompetitionToolsAreAvailableOnAReadOnlyServer(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+
+        self::assertArrayHasKey('mercadolivre_get_price_to_win', $this->toolsByName($service));
+        $this->assertOk($this->call($service, 'mercadolivre_list_losing_items', ['company_id' => 7]));
+    }
+
+    public function testCompetitionToolsRejectBadArguments(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_get_price_to_win', ['company_id' => 7, 'item_id' => 'bad']), 'item_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_price_to_win', ['company_id' => 7, 'item_id' => 'MLB1', 'include_offers' => 'yes']), 'include_offers');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_losing_items', ['company_id' => 7, 'status' => 'banana']), 'status');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_losing_items', ['company_id' => 7, 'limit' => 0]), 'limit');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_losing_items', ['company_id' => 'x']), 'company_id');
+        self::assertSame([], $provider->calls);
+    }
+
     public function testPricingAutomationWriteRejectsBadArgumentsAndReadOnlyServer(): void
     {
         $provider = new RecordingMercadoLivreProvider();
@@ -410,6 +458,8 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function syncItem(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPricingAutomation(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getItemClips(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
 
