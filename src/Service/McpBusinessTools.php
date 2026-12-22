@@ -20,7 +20,7 @@ final class McpBusinessTools
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
         'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
-        'mercadolivre_update_ads_campaign',
+        'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -36,6 +36,8 @@ final class McpBusinessTools
         'direct_units_quantity', 'indirect_units_quantity', 'units_quantity', 'direct_amount', 'indirect_amount', 'total_amount',
         'tacos', 'impression_share', 'top_impression_share', 'lost_impression_share_by_budget', 'lost_impression_share_by_ad_rank', 'acos_benchmark',
     ];
+    public const MERCADOLIVRE_FULL_URGENCIES = ['URGENT', 'THIS_WEEK', 'NEXT_WEEK', 'IN_TWO_WEEKS', 'NO_URGENCY'];
+    public const MERCADOLIVRE_FULL_BANDS = ['0-30', '31-60', '61-90', '91-180', '181-270', '271-365', '366+'];
     private const MERCADOLIVRE_PROMOTION_ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/';
     private const MERCADOLIVRE_ID_PATTERN = '/^[A-Z]{3}[0-9]{1,20}$/';
     private const DATASETS = [
@@ -91,6 +93,12 @@ final class McpBusinessTools
             ['mercadolivre_list_ads_campaigns', 'Lists the Product Ads campaigns of the advertiser with status, strategy, daily budget, target ROAS and the metrics of the period (spend = cost, ROAS, ACOS, clicks, prints, sales amount, ...); summary=true adds the total of the period. Source: GET /advertising/{site}/advertisers/{id}/product_ads/campaigns/search. Read-only.', $company + ['advertiser_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$', 'description' => 'Product Ads advertiser id; omitted = the MLB advertiser (or the first one).'], 'date_from' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, at most 90 days back; default 30 days ago.'], 'date_to' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, not in the future; default today.'], 'metrics' => ['type' => 'array', 'maxItems' => 30, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_ADS_METRICS], 'description' => 'Default: clicks, prints, cost (spend), cpc, ctr, acos, roas, cvr, units_quantity, total_amount.']] + ['status' => ['type' => 'string', 'enum' => ['active', 'paused', 'deleted']], 'summary' => ['type' => 'boolean', 'default' => false], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id']],
             ['mercadolivre_get_ads_campaign', 'Reads one Product Ads campaign with the metrics (spend, ROAS, ACOS, impression share, ...) of the period (GET /advertising/{site}/product_ads/campaigns/{id}). Read it before mercadolivre_update_ads_campaign. Read-only.', $company + ['advertiser_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$', 'description' => 'Product Ads advertiser id; omitted = the MLB advertiser (or the first one).'], 'date_from' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, at most 90 days back; default 30 days ago.'], 'date_to' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, not in the future; default today.'], 'metrics' => ['type' => 'array', 'maxItems' => 30, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_ADS_METRICS], 'description' => 'Default: clicks, prints, cost (spend), cpc, ctr, acos, roas, cvr, units_quantity, total_amount.']] + ['campaign_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$']], ['company_id', 'campaign_id']],
             ['mercadolivre_list_ads_campaign_ads', 'Lists the ads (ad groups: item, family or catalog) of a Product Ads campaign with their metrics (spend, ROAS, ...) for the period, optionally by status. Source: GET /advertising/{site}/advertisers/{id}/product_ads/ad_groups/search?filters[campaigns]=. Read-only.', $company + ['advertiser_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$', 'description' => 'Product Ads advertiser id; omitted = the MLB advertiser (or the first one).'], 'date_from' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, at most 90 days back; default 30 days ago.'], 'date_to' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, not in the future; default today.'], 'metrics' => ['type' => 'array', 'maxItems' => 30, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_ADS_METRICS], 'description' => 'Default: clicks, prints, cost (spend), cpc, ctr, acos, roas, cvr, units_quantity, total_amount.']] + ['campaign_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'status' => ['type' => 'string', 'pattern' => '^[a-z_]{3,20}$', 'description' => 'e.g. active, paused.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id', 'campaign_id']],
+            ['mercadolivre_get_full_stock', 'Reads the Mercado Livre Full (fulfillment) stock of a listing (item_id: one inventory_id per variation) or of up to 10 inventory_ids (GET /inventories/{id}/stock/fulfillment): total, available (for sale) and not available (fora de venda: damaged, lost, withdrawal, transfer, internal_process, no_fiscal_coverage, not_supported, with conditions when conditions=true). Full stock is NEVER sellable ERP stock (api-platform-products#75). Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^ML[A-Z][0-9]{5,15}$'], 'inventory_ids' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 10, 'items' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9]{4,20}$', 'description' => 'Full inventory_id (GET /items/{id} carries it; one per variation).']], 'conditions' => ['type' => 'boolean', 'default' => true]], ['company_id']],
+            ['mercadolivre_list_full_operations', 'Lists the Full stock operations of an inventory_id (inbound_reception = entrada, sale_confirmation/cancelation, sale_return, withdrawal_*, transfer_*, adjustment...) with the available/not available delta and the resulting stock. GET /stock/fulfillment/operations/search: at most 60 days per query, 12 months back, default last 15 days (date_from < date_to). Use scroll from the previous answer for the next page. Read-only.', $company + ['inventory_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9]{4,20}$', 'description' => 'Full inventory_id (GET /items/{id} carries it; one per variation).'], 'date_from' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$'], 'date_to' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$'], 'type' => ['type' => 'string', 'pattern' => '^[A-Za-z_]{3,40}$', 'description' => 'e.g. inbound_reception, sale_confirmation.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 1000, 'default' => 100], 'scroll' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9+/=:_-]{1,600}$']], ['company_id', 'inventory_id']],
+            ['mercadolivre_get_full_operation', 'Reads one Full stock operation (GET /stock/fulfillment/operations/{id}). Read-only.', $company + ['operation_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$']], ['company_id', 'operation_id']],
+            ['mercadolivre_get_full_replenishment', 'Mercado Livre Full replenishment planning: the suggested quantity, shipping urgency (URGENT, THIS_WEEK, NEXT_WEEK...), deadline and frequency, 30-day sales, days out of stock and whether the product is eligible to the AGING benefit (may cover storage charges of aged units). With user_product_id reads one product; without it, a page (20 max) of the seller\'s products by priority (GET /marketplace/fbm/...). Read-only.', $company + ['user_product_id' => ['type' => 'string', 'pattern' => '^(U|MLAU|MLBU|MLMU|MCOU|MLCU)[0-9]{1,10}$'], 'country' => ['type' => 'string', 'pattern' => '^[A-Z]{2}$', 'default' => 'BR'], 'shipping_urgency' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_FULL_URGENCIES]], 'product_tags' => ['type' => 'array', 'maxItems' => 1, 'items' => ['type' => 'string', 'enum' => ['STAR_PRODUCTS']]], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 20], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id']],
+            ['mercadolivre_get_full_report', 'Full report of a page (20 max) of products: planning (suggestion, urgency, AGING eligibility) + Full stock per inventory_id (available, not available by status, pending-entry ESTIMATE) with totals. Read-only; Full stock never counts as sellable ERP stock.', $company + ['country' => ['type' => 'string', 'pattern' => '^[A-Z]{2}$', 'default' => 'BR'], 'shipping_urgency' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_FULL_URGENCIES]], 'product_tags' => ['type' => 'array', 'maxItems' => 1, 'items' => ['type' => 'string', 'enum' => ['STAR_PRODUCTS']]], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 20], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id']],
+            ['mercadolivre_get_full_stock_age', 'ESTIMATED age of the available Full stock of an inventory_id by band (0-30, 31-60, 61-90, 91-180, 181-270, 271-365, 366+ days; FIFO over the last 12 months of operations, because Mercado Livre publishes no stock-age API) and, only when rates (R$ per unit per band) are informed, the storage-cost estimate; without rates the cost is null (the tariff is not published by API). Reads up to ~40 pages: use sparingly. Read-only.', $company + ['inventory_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9]{4,20}$', 'description' => 'Full inventory_id (GET /items/{id} carries it; one per variation).'], 'rates' => ['type' => 'object', 'propertyNames' => ['enum' => self::MERCADOLIVRE_FULL_BANDS], 'additionalProperties' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1000], 'description' => 'Optional R$ per unit per age band, e.g. {"91-180": 1.5, "181-270": 3}.']], ['company_id', 'inventory_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -195,6 +203,9 @@ final class McpBusinessTools
                     'status' => ['type' => 'string', 'enum' => ['active', 'paused']],
                     'budget' => ['type' => 'number', 'minimum' => 1, 'maximum' => 100000, 'description' => 'Average daily budget of the campaign.'],
                 ], 'required' => ['company_id', 'campaign_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_sync_full_replenishment',
+                'description' => 'Runs now the Full replenishment sync into the ERP: reads the Mercado Livre planning (read-only there) and stores the suggested quantity and the stock the channel reports on the ERP Full warehouse (the routine does the same daily). Never changes sellable stock or anything at Mercado Livre. Answers before/after (rows and changed products) and logs both. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['country' => ['type' => 'string', 'pattern' => '^[A-Z]{2}$', 'default' => 'BR']], 'required' => ['company_id'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -372,6 +383,13 @@ final class McpBusinessTools
             'mercadolivre_get_ads_campaign' => $this->mercadoLivreGetAdsCampaign($arguments),
             'mercadolivre_list_ads_campaign_ads' => $this->mercadoLivreListAdsCampaignAds($arguments),
             'mercadolivre_update_ads_campaign' => $this->mercadoLivreUpdateAdsCampaign($arguments),
+            'mercadolivre_get_full_stock' => $this->mercadoLivreGetFullStock($arguments),
+            'mercadolivre_list_full_operations' => $this->mercadoLivreListFullOperations($arguments),
+            'mercadolivre_get_full_operation' => $this->mercadoLivre()->getFullOperation($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreFullOperationId($arguments)),
+            'mercadolivre_get_full_replenishment' => $this->mercadoLivreGetFullReplenishment($arguments),
+            'mercadolivre_get_full_report' => $this->mercadoLivreGetFullReport($arguments),
+            'mercadolivre_get_full_stock_age' => $this->mercadoLivreGetFullStockAge($arguments),
+            'mercadolivre_sync_full_replenishment' => $this->mercadoLivre()->syncFullReplenishment($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreFullCountry($arguments)),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -842,6 +860,166 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->updateAdsCampaign($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreAdsCampaignId($arguments), $status, $budget === null ? null : (float) $budget, $this->mercadoLivreAdsAdvertiserId($arguments));
+    }
+
+    private function mercadoLivreFullInventoryId(mixed $id): string
+    {
+        if (!is_string($id) || preg_match('/^[A-Za-z0-9]{4,20}$/', trim($id)) !== 1) {
+            throw new \InvalidArgumentException('inventory_id must be the Full inventory_id (4 to 20 letters/digits)');
+        }
+
+        return trim($id);
+    }
+
+    private function mercadoLivreFullOperationId(array $arguments): string
+    {
+        $id = $arguments['operation_id'] ?? null;
+        if (!is_string($id) || preg_match('/^[1-9][0-9]{0,19}$/', trim($id)) !== 1) {
+            throw new \InvalidArgumentException('operation_id must be the numeric Full operation id');
+        }
+
+        return trim($id);
+    }
+
+    private function mercadoLivreFullCountry(array $arguments): string
+    {
+        $country = $arguments['country'] ?? 'BR';
+        if (!is_string($country) || preg_match('/^[A-Z]{2}$/', $country) !== 1) {
+            throw new \InvalidArgumentException('country must be two upper-case letters (e.g. BR)');
+        }
+
+        return $country;
+    }
+
+    /** @param list<string> $allowed */
+    private function mercadoLivreFullEnumList(array $arguments, string $field, array $allowed, int $max): ?string
+    {
+        $value = $arguments[$field] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (!is_array($value) || !array_is_list($value) || count($value) > $max) {
+            throw new \InvalidArgumentException($field . ' must be a list of up to ' . $max . ' values');
+        }
+        foreach ($value as $v) {
+            if (!is_string($v) || !in_array($v, $allowed, true)) {
+                throw new \InvalidArgumentException($field . ' contains an invalid value');
+            }
+        }
+
+        return $value === [] ? null : implode(',', $value);
+    }
+
+    /** @return array{0: int, 1: int} */
+    private function mercadoLivreFullPaging(array $arguments): array
+    {
+        $limit = $arguments['limit'] ?? 20;
+        $offset = $arguments['offset'] ?? 0;
+        if (!is_int($limit) || $limit < 1 || $limit > 20 || !is_int($offset) || $offset < 0 || $offset > 9999) {
+            throw new \InvalidArgumentException('limit (1-20)/offset (0-9999) are invalid');
+        }
+
+        return [$limit, $offset];
+    }
+
+    private function mercadoLivreGetFullStock(array $arguments): array
+    {
+        $itemId = $arguments['item_id'] ?? null;
+        if ($itemId !== null && (!is_string($itemId) || preg_match('/^ML[A-Z][0-9]{5,15}$/', trim($itemId)) !== 1)) {
+            throw new \InvalidArgumentException('item_id must look like MLB1557246024');
+        }
+        $ids = $arguments['inventory_ids'] ?? null;
+        if ($ids !== null) {
+            if (!is_array($ids) || !array_is_list($ids) || $ids === [] || count($ids) > 10) {
+                throw new \InvalidArgumentException('inventory_ids must be a list of 1 to 10 inventory_id');
+            }
+            $ids = implode(',', array_map($this->mercadoLivreFullInventoryId(...), $ids));
+        }
+        if ($itemId === null && $ids === null) {
+            throw new \InvalidArgumentException('item_id or inventory_ids is required');
+        }
+        $conditions = $arguments['conditions'] ?? true;
+        if (!is_bool($conditions)) {
+            throw new \InvalidArgumentException('conditions must be a boolean');
+        }
+
+        return $this->mercadoLivre()->getFullStock($this->mercadoLivreCompanyId($arguments), $itemId === null ? null : trim($itemId), $ids, $conditions);
+    }
+
+    private function mercadoLivreListFullOperations(array $arguments): array
+    {
+        $dates = [];
+        foreach (['date_from', 'date_to'] as $field) {
+            $value = $arguments[$field] ?? null;
+            if ($value !== null && (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1)) {
+                throw new \InvalidArgumentException($field . ' must look like 2026-12-01');
+            }
+            $dates[] = $value;
+        }
+        $type = $arguments['type'] ?? null;
+        if ($type !== null && (!is_string($type) || preg_match('/^[A-Za-z_]{3,40}$/', $type) !== 1)) {
+            throw new \InvalidArgumentException('type is invalid (e.g. inbound_reception)');
+        }
+        $scroll = $arguments['scroll'] ?? null;
+        if ($scroll !== null && (!is_string($scroll) || preg_match('/^[A-Za-z0-9+\/=:_-]{1,600}$/', $scroll) !== 1)) {
+            throw new \InvalidArgumentException('scroll is invalid');
+        }
+        $limit = $arguments['limit'] ?? 100;
+        if (!is_int($limit) || $limit < 1 || $limit > 1000) {
+            throw new \InvalidArgumentException('limit must be between 1 and 1000');
+        }
+
+        return $this->mercadoLivre()->listFullOperations($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreFullInventoryId($arguments['inventory_id'] ?? null), $dates[0], $dates[1], $type, $limit, $scroll);
+    }
+
+    private function mercadoLivreGetFullReplenishment(array $arguments): array
+    {
+        $product = $arguments['user_product_id'] ?? null;
+        if ($product !== null && (!is_string($product) || preg_match('/^(U|MLAU|MLBU|MLMU|MCOU|MLCU)[0-9]{1,10}$/', $product) !== 1)) {
+            throw new \InvalidArgumentException('user_product_id must look like MLBU763575079');
+        }
+        [$limit, $offset] = $this->mercadoLivreFullPaging($arguments);
+
+        return $this->mercadoLivre()->getFullReplenishment(
+            $this->mercadoLivreCompanyId($arguments),
+            $product,
+            $this->mercadoLivreFullCountry($arguments),
+            $this->mercadoLivreFullEnumList($arguments, 'shipping_urgency', self::MERCADOLIVRE_FULL_URGENCIES, 5),
+            $this->mercadoLivreFullEnumList($arguments, 'product_tags', ['STAR_PRODUCTS'], 1),
+            $limit,
+            $offset
+        );
+    }
+
+    private function mercadoLivreGetFullReport(array $arguments): array
+    {
+        [$limit, $offset] = $this->mercadoLivreFullPaging($arguments);
+
+        return $this->mercadoLivre()->getFullReport(
+            $this->mercadoLivreCompanyId($arguments),
+            $this->mercadoLivreFullCountry($arguments),
+            $this->mercadoLivreFullEnumList($arguments, 'shipping_urgency', self::MERCADOLIVRE_FULL_URGENCIES, 5),
+            $this->mercadoLivreFullEnumList($arguments, 'product_tags', ['STAR_PRODUCTS'], 1),
+            $limit,
+            $offset
+        );
+    }
+
+    private function mercadoLivreGetFullStockAge(array $arguments): array
+    {
+        $rates = $arguments['rates'] ?? null;
+        if ($rates !== null) {
+            if (!is_array($rates) || array_is_list($rates) && $rates !== []) {
+                throw new \InvalidArgumentException('rates must be an object band => R$ per unit');
+            }
+            foreach ($rates as $band => $rate) {
+                if (!in_array((string) $band, self::MERCADOLIVRE_FULL_BANDS, true) || !(is_int($rate) || is_float($rate)) || $rate < 0 || $rate > 1000) {
+                    throw new \InvalidArgumentException('rates: valid bands are ' . implode(', ', self::MERCADOLIVRE_FULL_BANDS) . ' with a value from 0 to 1000');
+                }
+            }
+        }
+
+        return $this->mercadoLivre()->getFullStockAge($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreFullInventoryId($arguments['inventory_id'] ?? null), $rates);
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array
