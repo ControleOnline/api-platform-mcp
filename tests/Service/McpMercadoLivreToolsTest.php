@@ -28,6 +28,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
         'mercadolivre_add_pack_note', 'mercadolivre_get_shipment_label', 'mercadolivre_send_order_feedback', 'mercadolivre_reply_order_feedback',
         'mercadolivre_add_listing_picture', 'mercadolivre_remove_listing_picture', 'mercadolivre_reorder_listing_pictures', 'mercadolivre_add_listing_variation', 'mercadolivre_update_listing_variation', 'mercadolivre_remove_listing_variation', 'mercadolivre_set_listing_attributes', 'mercadolivre_change_listing_type',
+        'mercadolivre_retry_notification', 'mercadolivre_reprocess_missed_feeds',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -417,6 +418,46 @@ final class McpMercadoLivreToolsTest extends TestCase
         self::assertCount($count, $provider->calls);
         $this->assertOk($this->call($service, 'mercadolivre_change_listing_type', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'listing_type_id' => 'gold_pro', 'confirm' => true]));
         self::assertSame(['changeListingType', [7, 'MLB1234567890', 'gold_pro', true]], $last());
+    }
+
+    public function testNotificationToolsRouteToTheProviderAndValidateArguments(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+        $last = static fn (): array => $provider->calls[array_key_last($provider->calls)];
+
+        foreach (['mercadolivre_get_notification_topics', 'mercadolivre_list_notifications', 'mercadolivre_get_notification', 'mercadolivre_get_missed_feeds'] as $read) {
+            self::assertNotContains($read, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertFalse($tools[$read]['inputSchema']['additionalProperties'], $read);
+            self::assertContains('company_id', $tools[$read]['inputSchema']['required'], $read);
+        }
+        foreach (['mercadolivre_retry_notification', 'mercadolivre_reprocess_missed_feeds'] as $write) {
+            self::assertContains($write, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertFalse($tools[$write]['inputSchema']['additionalProperties'], $write);
+        }
+
+        $this->assertOk($this->call($service, 'mercadolivre_get_notification_topics', ['company_id' => 7]));
+        self::assertSame(['getNotificationTopics', [7, 7]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_list_notifications', ['company_id' => 7]));
+        self::assertSame(['listNotifications', [7, null, null, false, null, 30, 0]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_list_notifications', ['company_id' => 7, 'topic' => 'post_purchase', 'status' => 'error', 'attention_only' => true, 'since' => '2026-12-01', 'limit' => 10, 'offset' => 20]));
+        self::assertSame(['listNotifications', [7, 'post_purchase', 'error', true, '2026-12-01', 10, 20]], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_list_notifications', ['company_id' => 7, 'status' => 'done']), 'status');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_notifications', ['company_id' => 7, 'topic' => 'a b']), 'topic');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_notifications', ['company_id' => 7, 'limit' => 101]), 'limit');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_notifications', ['company_id' => 7, 'since' => '22/12/2026']), 'since');
+        $this->assertOk($this->call($service, 'mercadolivre_get_notification', ['company_id' => 7, 'event_id' => '563255']));
+        self::assertSame(['getNotification', [7, '563255']], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_get_notification', ['company_id' => 7, 'event_id' => '0']), 'event_id');
+        $this->assertOk($this->call($service, 'mercadolivre_get_missed_feeds', ['company_id' => 7, 'topic' => 'orders_v2']));
+        self::assertSame(['getMissedFeeds', [7, 'orders_v2', 50, 0]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_retry_notification', ['company_id' => 7, 'event_id' => '563255']));
+        self::assertSame(['retryNotification', [7, '563255']], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_reprocess_missed_feeds', ['company_id' => 7]));
+        self::assertSame(['reprocessMissedFeeds', [7, null]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_reprocess_missed_feeds', ['company_id' => 7, 'topic' => 'questions']));
+        self::assertSame(['reprocessMissedFeeds', [7, 'questions']], $last());
     }
 
     public function testSalesToolsRouteToTheProviderRequireConfirmationAndValidateArguments(): void
@@ -1004,6 +1045,12 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function removeListingVariation(int $companyId, string $itemId, string $variationId, bool $confirm = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function setListingAttributes(int $companyId, string $itemId, array $attributes, bool $confirm = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function changeListingType(int $companyId, string $itemId, string $listingTypeId, bool $confirm = false): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getNotificationTopics(int $companyId, int $days = 7): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listNotifications(int $companyId, ?string $topic = null, ?string $status = null, bool $attentionOnly = false, ?string $since = null, int $limit = 30, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getNotification(int $companyId, string $eventId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function retryNotification(int $companyId, string $eventId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getMissedFeeds(int $companyId, ?string $topic = null, int $limit = 50, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function reprocessMissedFeeds(int $companyId, ?string $topic = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getClaim(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getClaimMessages(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }

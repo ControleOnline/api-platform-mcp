@@ -466,6 +466,12 @@ final class McpServerServiceTest extends TestCase
             public function removeListingVariation(int $companyId, string $itemId, string $variationId, bool $confirm = false): array { return []; }
             public function setListingAttributes(int $companyId, string $itemId, array $attributes, bool $confirm = false): array { return []; }
             public function changeListingType(int $companyId, string $itemId, string $listingTypeId, bool $confirm = false): array { return []; }
+            public function getNotificationTopics(int $companyId, int $days = 7): array { return []; }
+            public function listNotifications(int $companyId, ?string $topic = null, ?string $status = null, bool $attentionOnly = false, ?string $since = null, int $limit = 30, int $offset = 0): array { return []; }
+            public function getNotification(int $companyId, string $eventId): array { return []; }
+            public function retryNotification(int $companyId, string $eventId): array { return []; }
+            public function getMissedFeeds(int $companyId, ?string $topic = null, int $limit = 50, int $offset = 0): array { return []; }
+            public function reprocessMissedFeeds(int $companyId, ?string $topic = null): array { return []; }
             public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return []; }
             public function getClaim(int $companyId, string $claimId): array { return []; }
             public function getClaimMessages(int $companyId, string $claimId): array { return []; }
