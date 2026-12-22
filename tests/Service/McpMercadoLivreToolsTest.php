@@ -26,6 +26,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
         'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
+        'mercadolivre_add_pack_note', 'mercadolivre_get_shipment_label', 'mercadolivre_send_order_feedback', 'mercadolivre_reply_order_feedback',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -343,6 +344,92 @@ final class McpMercadoLivreToolsTest extends TestCase
         foreach (['mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message'] as $write) {
             self::assertArrayNotHasKey($write, $names);
             self::assertArrayHasKey('error', $this->call($readOnly, $write, ['company_id' => 7, 'question_id' => '1', 'buyer_id' => '5', 'pack_id' => '1', 'text' => 'x']));
+        }
+        self::assertCount($calls, $provider->calls);
+    }
+
+    public function testSalesToolsRouteToTheProviderRequireConfirmationAndValidateArguments(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        $reads = ['mercadolivre_get_order_payments', 'mercadolivre_get_order_discounts', 'mercadolivre_get_order_shipments', 'mercadolivre_get_order_feedback', 'mercadolivre_get_pack', 'mercadolivre_list_pack_notes', 'mercadolivre_get_shipment', 'mercadolivre_list_pending_shipments', 'mercadolivre_list_billing_periods', 'mercadolivre_get_billing_payments', 'mercadolivre_get_billing_payment_charges'];
+        $writes = ['mercadolivre_add_pack_note', 'mercadolivre_get_shipment_label', 'mercadolivre_send_order_feedback', 'mercadolivre_reply_order_feedback'];
+        foreach ($reads as $read) {
+            self::assertNotContains($read, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertArrayHasKey($read, $tools);
+            self::assertFalse($tools[$read]['inputSchema']['additionalProperties'], $read);
+            self::assertContains('company_id', $tools[$read]['inputSchema']['required'], $read);
+        }
+        foreach ($writes as $write) {
+            self::assertContains($write, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertFalse($tools[$write]['inputSchema']['additionalProperties'], $write);
+        }
+        self::assertContains('confirm', $tools['mercadolivre_send_order_feedback']['inputSchema']['required']);
+        self::assertTrue($tools['mercadolivre_send_order_feedback']['inputSchema']['properties']['confirm']['const']);
+        self::assertSame(300, $tools['mercadolivre_add_pack_note']['inputSchema']['properties']['note']['maxLength']);
+
+        foreach (['mercadolivre_get_order_payments' => 'getOrderPayments', 'mercadolivre_get_order_discounts' => 'getOrderDiscounts', 'mercadolivre_get_order_shipments' => 'getOrderShipments', 'mercadolivre_get_order_feedback' => 'getOrderFeedback'] as $tool => $method) {
+            $this->assertOk($this->call($service, $tool, ['company_id' => 7, 'order_id' => '2000008026430162']));
+            self::assertSame([$method, [7, '2000008026430162']], $provider->calls[array_key_last($provider->calls)]);
+        }
+        $this->assertOk($this->call($service, 'mercadolivre_get_pack', ['company_id' => 7, 'pack_id' => '2000008026430163']));
+        self::assertSame(['getPack', [7, '2000008026430163']], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_list_pack_notes', ['company_id' => 7, 'pack_id' => '2000008026430163']));
+        self::assertSame(['listPackNotes', [7, '2000008026430163']], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_add_pack_note', ['company_id' => 7, 'pack_id' => '2000008026430163', 'note' => '  Cliente pediu embalagem extra.  ']));
+        self::assertSame(['addPackNote', [7, '2000008026430163', 'Cliente pediu embalagem extra.']], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_shipment', ['company_id' => 7, 'shipment_id' => '44556677889']));
+        self::assertSame(['getShipment', [7, '44556677889']], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_shipment_label', ['company_id' => 7, 'shipment_id' => '44556677889']));
+        self::assertSame(['getShipmentLabel', [7, '44556677889', 'pdf']], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_shipment_label', ['company_id' => 7, 'shipment_id' => '44556677889', 'response_type' => 'zpl2']));
+        self::assertSame(['getShipmentLabel', [7, '44556677889', 'zpl2']], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_list_pending_shipments', ['company_id' => 7]));
+        self::assertSame(['listPendingShipments', [7, false]], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_list_pending_shipments', ['company_id' => 7, 'refresh' => true]));
+        self::assertSame(['listPendingShipments', [7, true]], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_send_order_feedback', ['company_id' => 7, 'order_id' => '2000008026430162', 'fulfilled' => true, 'rating' => 'positive', 'message' => ' Obrigado ', 'confirm' => true]));
+        self::assertSame(['sendOrderFeedback', [7, '2000008026430162', true, 'positive', 'Obrigado', null, null, true]], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_send_order_feedback', ['company_id' => 7, 'order_id' => '2000008026430162', 'fulfilled' => false, 'rating' => 'neutral', 'reason' => 'OUT_OF_STOCK', 'restock_item' => false, 'confirm' => true]));
+        self::assertSame(['sendOrderFeedback', [7, '2000008026430162', false, 'neutral', null, 'OUT_OF_STOCK', false, true]], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_reply_order_feedback', ['company_id' => 7, 'order_id' => '2000008026430162', 'reply' => ' Obrigado! ']));
+        self::assertSame(['replyOrderFeedback', [7, '2000008026430162', 'Obrigado!']], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_list_billing_periods', ['company_id' => 7]));
+        self::assertSame(['listBillingPeriods', [7, 12, 0]], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_billing_payments', ['company_id' => 7, 'period_key' => '2026-11-01', 'limit' => 20]));
+        self::assertSame(['getBillingPayments', [7, '2026-11-01', 20, 0]], $provider->calls[array_key_last($provider->calls)]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_billing_payment_charges', ['company_id' => 7, 'payment_id' => 'abc1_2']));
+        self::assertSame(['getBillingPaymentCharges', [7, 'abc1_2', 100, 0]], $provider->calls[array_key_last($provider->calls)]);
+
+        $calls = count($provider->calls);
+        $this->assertToolError($this->call($service, 'mercadolivre_get_order_payments', ['company_id' => 7, 'order_id' => '1;2']), 'order_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_pack', ['company_id' => 7, 'pack_id' => 'x']), 'pack_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_shipment', ['company_id' => 7, 'shipment_id' => '0']), 'shipment_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_add_pack_note', ['company_id' => 7, 'pack_id' => '1', 'note' => str_repeat('a', 301)]), 'note');
+        $this->assertToolError($this->call($service, 'mercadolivre_add_pack_note', ['company_id' => 7, 'pack_id' => '1', 'note' => '  ']), 'note');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_shipment_label', ['company_id' => 7, 'shipment_id' => '1', 'response_type' => 'png']), 'response_type');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_pending_shipments', ['company_id' => 7, 'refresh' => 'yes']), 'refresh');
+        $this->assertToolError($this->call($service, 'mercadolivre_send_order_feedback', ['company_id' => 7, 'order_id' => '1', 'fulfilled' => true, 'rating' => 'positive']), 'confirm');
+        $this->assertToolError($this->call($service, 'mercadolivre_send_order_feedback', ['company_id' => 7, 'order_id' => '1', 'fulfilled' => true, 'rating' => 'positive', 'confirm' => 'true']), 'confirm');
+        $this->assertToolError($this->call($service, 'mercadolivre_send_order_feedback', ['company_id' => 7, 'order_id' => '1', 'fulfilled' => true, 'rating' => 'great', 'confirm' => true]), 'rating');
+        $this->assertToolError($this->call($service, 'mercadolivre_send_order_feedback', ['company_id' => 7, 'order_id' => '1', 'fulfilled' => false, 'rating' => 'neutral', 'confirm' => true]), 'reason');
+        $this->assertToolError($this->call($service, 'mercadolivre_send_order_feedback', ['company_id' => 7, 'order_id' => '1', 'fulfilled' => 'no', 'rating' => 'neutral', 'confirm' => true]), 'fulfilled');
+        $this->assertToolError($this->call($service, 'mercadolivre_reply_order_feedback', ['company_id' => 7, 'order_id' => '1', 'reply' => str_repeat('a', 161)]), 'reply');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_billing_periods', ['company_id' => 7, 'limit' => 25]), 'limit');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_billing_payments', ['company_id' => 7, 'period_key' => '2026-11']), 'period_key');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_billing_payment_charges', ['company_id' => 7, 'payment_id' => 'a/../b']), 'payment_id');
+        self::assertCount($calls, $provider->calls);
+
+        $readOnly = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+        $names = $this->toolsByName($readOnly);
+        foreach ($reads as $read) {
+            self::assertArrayHasKey($read, $names);
+        }
+        foreach ($writes as $write) {
+            self::assertArrayNotHasKey($write, $names);
+            self::assertArrayHasKey('error', $this->call($readOnly, $write, ['company_id' => 7, 'order_id' => '1', 'pack_id' => '1', 'shipment_id' => '1', 'note' => 'x', 'reply' => 'x', 'fulfilled' => true, 'rating' => 'positive', 'confirm' => true]));
         }
         self::assertCount($calls, $provider->calls);
     }
@@ -814,6 +901,21 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function listUnreadMessages(int $companyId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPackMessages(int $companyId, string $packId, int $limit = 50, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function sendPackMessage(int $companyId, string $packId, string $text): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getOrderPayments(int $companyId, string $orderId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getOrderDiscounts(int $companyId, string $orderId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getOrderShipments(int $companyId, string $orderId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getOrderFeedback(int $companyId, string $orderId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getPack(int $companyId, string $packId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listPackNotes(int $companyId, string $packId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function addPackNote(int $companyId, string $packId, string $note): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getShipment(int $companyId, string $shipmentId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getShipmentLabel(int $companyId, string $shipmentId, string $responseType = 'pdf'): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listPendingShipments(int $companyId, bool $refresh = false): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function sendOrderFeedback(int $companyId, string $orderId, bool $fulfilled, string $rating, ?string $message, ?string $reason, ?bool $restockItem, bool $confirm): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function replyOrderFeedback(int $companyId, string $orderId, string $reply): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listBillingPeriods(int $companyId, int $limit = 12, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getBillingPayments(int $companyId, string $periodKey, int $limit = 50, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getBillingPaymentCharges(int $companyId, string $paymentId, int $limit = 100, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getClaim(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getClaimMessages(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
