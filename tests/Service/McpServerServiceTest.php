@@ -449,6 +449,23 @@ final class McpServerServiceTest extends TestCase
             public function listBillingPeriods(int $companyId, int $limit = 12, int $offset = 0): array { return []; }
             public function getBillingPayments(int $companyId, string $periodKey, int $limit = 50, int $offset = 0): array { return []; }
             public function getBillingPaymentCharges(int $companyId, string $paymentId, int $limit = 100, int $offset = 0): array { return []; }
+            public function getListingsBatch(int $companyId, array $itemIds, array $include = []): array { return []; }
+            public function getListingVariations(int $companyId, string $itemId): array { return []; }
+            public function getListingPictures(int $companyId, string $itemId): array { return []; }
+            public function getListingAttributes(int $companyId, string $itemId): array { return []; }
+            public function getListingQuality(int $companyId, string $itemId): array { return []; }
+            public function getListingInfractions(int $companyId, ?string $itemId = null, ?string $since = null, ?string $until = null, int $limit = 20, int $offset = 0): array { return []; }
+            public function getListingModeration(int $companyId, string $itemId): array { return []; }
+            public function getListingTypes(int $companyId, string $itemId): array { return []; }
+            public function getListingVisits(int $companyId, string $itemId, int $last = 30, ?string $ending = null): array { return []; }
+            public function addListingPicture(int $companyId, string $itemId, ?string $source = null, ?string $pictureId = null): array { return []; }
+            public function removeListingPicture(int $companyId, string $itemId, string $pictureId): array { return []; }
+            public function reorderListingPictures(int $companyId, string $itemId, array $pictureIds): array { return []; }
+            public function addListingVariation(int $companyId, string $itemId, array $variation): array { return []; }
+            public function updateListingVariation(int $companyId, string $itemId, string $variationId, array $changes, bool $confirm = false): array { return []; }
+            public function removeListingVariation(int $companyId, string $itemId, string $variationId, bool $confirm = false): array { return []; }
+            public function setListingAttributes(int $companyId, string $itemId, array $attributes, bool $confirm = false): array { return []; }
+            public function changeListingType(int $companyId, string $itemId, string $listingTypeId, bool $confirm = false): array { return []; }
             public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return []; }
             public function getClaim(int $companyId, string $claimId): array { return []; }
             public function getClaimMessages(int $companyId, string $claimId): array { return []; }
