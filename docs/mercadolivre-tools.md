@@ -3,7 +3,7 @@
 Implemented by `ControleOnline\Service\Mcp\MercadoLivreMcpProvider` in api-platform-integration, reusing the company's existing Mercado Livre connection (no parallel Mercado Livre app). Every tool takes `company_id`; the provider re-checks that the user can access that company and that Mercado Livre is connected. Mercado Livre errors come back with code/message only (no token).
 
 ## Read
-`mercadolivre_status`, `mercadolivre_get_current_user`, `mercadolivre_search_items`, `mercadolivre_get_item`, `mercadolivre_get_item_description`, `mercadolivre_get_category`, `mercadolivre_get_category_attributes`, `mercadolivre_get_order`, `mercadolivre_search_orders`, `mercadolivre_get_item_clips` (clips + moderation status per site), `mercadolivre_get_pricing_automation` (regra, preço mínimo/máximo da automação de preços e regras disponíveis do anúncio; api-platform-integration#427).
+`mercadolivre_status`, `mercadolivre_get_current_user`, `mercadolivre_search_items`, `mercadolivre_get_item`, `mercadolivre_get_item_description`, `mercadolivre_get_category`, `mercadolivre_get_category_attributes`, `mercadolivre_get_order`, `mercadolivre_get_order_finance` (financeiro do pedido: invoices vinculadas, custo por produto e lucro por item/pedido; api-platform-integration#407), `mercadolivre_search_orders`, `mercadolivre_get_item_clips` (clips + moderation status per site), `mercadolivre_get_pricing_automation` (regra, preço mínimo/máximo da automação de preços e regras disponíveis do anúncio; api-platform-integration#427).
 
 ## Write (need `mcp:write` over OAuth)
 | Tool | Behaviour |

@@ -204,6 +204,20 @@ final class McpMercadoLivreToolsTest extends TestCase
         ], $provider->calls);
     }
 
+    public function testOrderFinanceToolIsReadOnlyAndCallsTheProvider(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        self::assertArrayHasKey('mercadolivre_get_order_finance', $tools);
+        self::assertSame(['company_id', 'order_id'], $tools['mercadolivre_get_order_finance']['inputSchema']['required']);
+        self::assertNotContains('mercadolivre_get_order_finance', McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+
+        $this->assertOk($this->call($service, 'mercadolivre_get_order_finance', ['company_id' => 7, 'order_id' => '2000099']));
+        self::assertSame([['getOrderFinance', [7, '2000099']]], $provider->calls);
+    }
+
     public function testClipToolsReadUploadAndValidation(): void
     {
         $provider = new RecordingMercadoLivreProvider();
@@ -384,6 +398,7 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function getItemDescription(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getCategory(int $companyId, string $categoryId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getOrder(int $companyId, string $orderId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getOrderFinance(int $companyId, string $orderId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function searchOrders(int $companyId, int $offset = 0, int $limit = 50, ?string $status = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function importOrders(int $companyId, int $limit = 20, ?string $status = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function importProducts(int $companyId, int $showcaseId, int $limit = 50): array { return $this->record(__FUNCTION__, func_get_args()); }
