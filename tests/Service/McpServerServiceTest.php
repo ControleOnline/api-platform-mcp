@@ -412,6 +412,11 @@ final class McpServerServiceTest extends TestCase
             public function joinPromotion(int $companyId, string $itemId, array $input): array { return []; }
             public function leavePromotion(int $companyId, string $itemId, string $promotionType, ?string $promotionId = null): array { return []; }
             public function createSellerCampaign(int $companyId, string $name, string $startDate, string $finishDate): array { return []; }
+            public function listAdsAdvertisers(int $companyId): array { return []; }
+            public function listAdsCampaigns(int $companyId, ?string $advertiserId = null, ?string $status = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, int $limit = 50, int $offset = 0, bool $summary = false): array { return []; }
+            public function getAdsCampaign(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null): array { return []; }
+            public function listAdsCampaignAds(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, ?string $status = null, int $limit = 50, int $offset = 0): array { return []; }
+            public function updateAdsCampaign(int $companyId, string $campaignId, ?string $status = null, ?float $budget = null, ?string $advertiserId = null): array { return []; }
             public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return []; }
             public function getItemClips(int $companyId, string $itemId): array { return []; }
             public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return []; }
