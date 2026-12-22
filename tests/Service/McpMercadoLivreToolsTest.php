@@ -21,7 +21,7 @@ final class McpMercadoLivreToolsTest extends TestCase
     private const NEW_WRITE_TOOLS = [
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
-        'mercadolivre_set_pricing_automation',
+        'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -93,6 +93,45 @@ final class McpMercadoLivreToolsTest extends TestCase
 
         $this->assertOk($this->call($service, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'min_price' => 50]));
         self::assertSame([7, 'MLB123', 50.0, null, null], $provider->calls[2][1]);
+    }
+
+    public function testCatalogEligibilityReadAndOptInTools(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        self::assertNotContains('mercadolivre_get_catalog_eligibility', McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+        self::assertContains('mercadolivre_optin_catalog_listing', McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+        self::assertSame(['company_id', 'item_ids'], $tools['mercadolivre_get_catalog_eligibility']['inputSchema']['required']);
+        self::assertSame(['company_id', 'item_id', 'catalog_product_id'], $tools['mercadolivre_optin_catalog_listing']['inputSchema']['required']);
+        self::assertFalse($tools['mercadolivre_optin_catalog_listing']['inputSchema']['additionalProperties']);
+
+        $this->assertOk($this->call($service, 'mercadolivre_get_catalog_eligibility', ['company_id' => 7, 'item_ids' => ['MLB1', 'MLB2', 'MLB1']]));
+        self::assertSame(['getCatalogEligibility', [7, ['MLB1', 'MLB2']]], $provider->calls[0]);
+
+        $this->assertOk($this->call($service, 'mercadolivre_optin_catalog_listing', ['company_id' => 7, 'item_id' => 'MLB1', 'catalog_product_id' => 'MLB555']));
+        self::assertSame(['optInCatalogListing', [7, 'MLB1', 'MLB555', null]], $provider->calls[1]);
+        $this->assertOk($this->call($service, 'mercadolivre_optin_catalog_listing', ['company_id' => 7, 'item_id' => 'MLB1', 'catalog_product_id' => 'MLB555', 'variation_id' => 99]));
+        self::assertSame([7, 'MLB1', 'MLB555', 99], $provider->calls[2][1]);
+    }
+
+    public function testCatalogToolsRejectBadArgumentsAndOptInIsBlockedOnAReadOnlyServer(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_get_catalog_eligibility', ['company_id' => 7, 'item_ids' => []]), 'item_ids');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_catalog_eligibility', ['company_id' => 7, 'item_ids' => ['bad']]), 'item_ids');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_catalog_eligibility', ['company_id' => 7, 'item_ids' => 'MLB1']), 'item_ids');
+        $this->assertToolError($this->call($service, 'mercadolivre_optin_catalog_listing', ['company_id' => 7, 'item_id' => 'MLB1', 'catalog_product_id' => 'x']), 'catalog_product_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_optin_catalog_listing', ['company_id' => 7, 'item_id' => 'MLB1', 'catalog_product_id' => 'MLB5', 'variation_id' => 0]), 'variation_id');
+        self::assertSame([], $provider->calls);
+
+        $readOnly = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+        self::assertArrayHasKey('mercadolivre_get_catalog_eligibility', $this->toolsByName($readOnly));
+        self::assertArrayNotHasKey('mercadolivre_optin_catalog_listing', $this->toolsByName($readOnly));
+        self::assertArrayHasKey('error', $this->call($readOnly, 'mercadolivre_optin_catalog_listing', ['company_id' => 7, 'item_id' => 'MLB1', 'catalog_product_id' => 'MLB5']));
     }
 
     public function testCompetitionToolsAreReadOnlyAndRouteToTheProvider(): void
@@ -457,6 +496,8 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function updateItemStatus(int $companyId, string $itemId, string $status): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function syncItem(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPricingAutomation(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getCatalogEligibility(int $companyId, array $itemIds): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function optInCatalogListing(int $companyId, string $itemId, string $catalogProductId, ?int $variationId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array { return $this->record(__FUNCTION__, func_get_args()); }
