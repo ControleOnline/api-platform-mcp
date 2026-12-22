@@ -56,6 +56,20 @@ interface McpMercadoLivreProviderInterface
      */
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array;
 
+    /**
+     * Competition of a catalog listing: GET /items/{id}/price_to_win (status winning | competing | sharing_first_place,
+     * price to win, best competitor, opportunity conditions) and, with $withOffers, the offers of the catalog product.
+     * A listing outside the catalog or without data is status no_data, never winning. Read-only (api-platform-integration#413).
+     */
+    public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array;
+
+    /**
+     * Stored competition readings of the company: counts per status and the listings of $status (losing = competing,
+     * sharing_first_place, winning, no_data, all), losing ones first by the biggest gap to win. With $refresh it first
+     * reads the listings with the oldest reading. Read-only (api-platform-integration#413).
+     */
+    public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 
