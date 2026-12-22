@@ -20,6 +20,7 @@ final class McpBusinessTools
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
         'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
+        'mercadolivre_update_ads_campaign',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -29,6 +30,12 @@ final class McpBusinessTools
         'shipping', 'sale_terms', 'video_id', 'condition', 'seller_custom_field',
     ];
     public const MERCADOLIVRE_PROMOTION_TYPES = ['DEAL', 'MARKETPLACE_CAMPAIGN', 'DOD', 'LIGHTNING', 'VOLUME', 'PRICE_DISCOUNT', 'PRE_NEGOTIATED', 'SELLER_CAMPAIGN', 'SMART', 'PRICE_MATCHING', 'UNHEALTHY_STOCK', 'SELLER_COUPON_CAMPAIGN'];
+    public const MERCADOLIVRE_ADS_METRICS = [
+        'clicks', 'prints', 'ctr', 'cost', 'cpc', 'acos', 'organic_units_quantity', 'organic_units_amount', 'organic_items_quantity',
+        'direct_items_quantity', 'indirect_items_quantity', 'advertising_items_quantity', 'cvr', 'roas', 'sov',
+        'direct_units_quantity', 'indirect_units_quantity', 'units_quantity', 'direct_amount', 'indirect_amount', 'total_amount',
+        'tacos', 'impression_share', 'top_impression_share', 'lost_impression_share_by_budget', 'lost_impression_share_by_ad_rank', 'acos_benchmark',
+    ];
     private const MERCADOLIVRE_PROMOTION_ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/';
     private const MERCADOLIVRE_ID_PATTERN = '/^[A-Z]{3}[0-9]{1,20}$/';
     private const DATASETS = [
@@ -80,6 +87,10 @@ final class McpBusinessTools
             ['mercadolivre_list_promotions', 'Lists the promotions and campaigns of the Mercado Livre seller (GET /seller-promotions/users/{user_id}): id, type (DEAL, SELLER_CAMPAIGN, MARKETPLACE_CAMPAIGN, SMART, ...), status, name and dates, with counts per type and status. Read-only.', $company, ['company_id']],
             ['mercadolivre_get_promotion', 'Reads one promotion (GET /seller-promotions/promotions/{id}) and, with include_items=true, its items (…/items; status=candidate lists the eligible items) with price, reference price and credibility range. Page with search_after from paging. Read-only.', $company + ['promotion_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$', 'description' => 'Promotion id, e.g. P-MLB1806015 or C-MLB14160.'], 'promotion_type' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_PROMOTION_TYPES], 'include_items' => ['type' => 'boolean', 'default' => true], 'status' => ['type' => 'string', 'pattern' => '^[a-z_]{3,30}$', 'description' => 'Item status filter, e.g. candidate, started, pending.'], 'item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'default' => 50], 'search_after' => ['type' => 'string', 'maxLength' => 600]], ['company_id', 'promotion_id', 'promotion_type']],
             ['mercadolivre_get_item_promotions', 'Reads the promotions of one Mercado Livre listing (GET /seller-promotions/items/{item}): status per promotion (candidate = can join), current price, reference price (original_price) and the credibility range (min, maximum credible and suggested price) Mercado Livre accepts. Read it before mercadolivre_add_item_to_promotion. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_list_ads_advertisers', 'Lists the Product Ads advertisers of the Mercado Livre account (GET /advertising/advertisers?product_id=PADS): advertiser_id, site_id, names. A 404 "No permissions" means Product Ads is not enabled (Mercado Livre > Meu perfil > Publicidade). Read-only.', $company, ['company_id']],
+            ['mercadolivre_list_ads_campaigns', 'Lists the Product Ads campaigns of the advertiser with status, strategy, daily budget, target ROAS and the metrics of the period (spend = cost, ROAS, ACOS, clicks, prints, sales amount, ...); summary=true adds the total of the period. Source: GET /advertising/{site}/advertisers/{id}/product_ads/campaigns/search. Read-only.', $company + ['advertiser_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$', 'description' => 'Product Ads advertiser id; omitted = the MLB advertiser (or the first one).'], 'date_from' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, at most 90 days back; default 30 days ago.'], 'date_to' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, not in the future; default today.'], 'metrics' => ['type' => 'array', 'maxItems' => 30, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_ADS_METRICS], 'description' => 'Default: clicks, prints, cost (spend), cpc, ctr, acos, roas, cvr, units_quantity, total_amount.']] + ['status' => ['type' => 'string', 'enum' => ['active', 'paused', 'deleted']], 'summary' => ['type' => 'boolean', 'default' => false], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id']],
+            ['mercadolivre_get_ads_campaign', 'Reads one Product Ads campaign with the metrics (spend, ROAS, ACOS, impression share, ...) of the period (GET /advertising/{site}/product_ads/campaigns/{id}). Read it before mercadolivre_update_ads_campaign. Read-only.', $company + ['advertiser_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$', 'description' => 'Product Ads advertiser id; omitted = the MLB advertiser (or the first one).'], 'date_from' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, at most 90 days back; default 30 days ago.'], 'date_to' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, not in the future; default today.'], 'metrics' => ['type' => 'array', 'maxItems' => 30, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_ADS_METRICS], 'description' => 'Default: clicks, prints, cost (spend), cpc, ctr, acos, roas, cvr, units_quantity, total_amount.']] + ['campaign_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$']], ['company_id', 'campaign_id']],
+            ['mercadolivre_list_ads_campaign_ads', 'Lists the ads (ad groups: item, family or catalog) of a Product Ads campaign with their metrics (spend, ROAS, ...) for the period, optionally by status. Source: GET /advertising/{site}/advertisers/{id}/product_ads/ad_groups/search?filters[campaigns]=. Read-only.', $company + ['advertiser_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$', 'description' => 'Product Ads advertiser id; omitted = the MLB advertiser (or the first one).'], 'date_from' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, at most 90 days back; default 30 days ago.'], 'date_to' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'YYYY-MM-DD, not in the future; default today.'], 'metrics' => ['type' => 'array', 'maxItems' => 30, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_ADS_METRICS], 'description' => 'Default: clicks, prints, cost (spend), cpc, ctr, acos, roas, cvr, units_quantity, total_amount.']] + ['campaign_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'status' => ['type' => 'string', 'pattern' => '^[a-z_]{3,20}$', 'description' => 'e.g. active, paused.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id', 'campaign_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -176,6 +187,14 @@ final class McpBusinessTools
                     'start_date' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$'],
                     'finish_date' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$'],
                 ], 'required' => ['company_id', 'name', 'start_date', 'finish_date'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_update_ads_campaign',
+                'description' => 'Pauses/activates a Product Ads campaign and/or changes its daily budget (PUT /marketplace/advertising/{site}/product_ads/campaigns/{id}). Reads the campaign before, sends only the fields that really change (nothing when it already has those values), refuses a budget outside 1-100000 or more than 5x the current one in a single change, reads after, answers with before/after and logs the change. Read with mercadolivre_get_ads_campaign first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + [
+                    'campaign_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'],
+                    'advertiser_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$'],
+                    'status' => ['type' => 'string', 'enum' => ['active', 'paused']],
+                    'budget' => ['type' => 'number', 'minimum' => 1, 'maximum' => 100000, 'description' => 'Average daily budget of the campaign.'],
+                ], 'required' => ['company_id', 'campaign_id'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -348,6 +367,11 @@ final class McpBusinessTools
             'mercadolivre_add_item_to_promotion' => $this->mercadoLivreAddItemToPromotion($arguments),
             'mercadolivre_remove_item_from_promotion' => $this->mercadoLivreRemoveItemFromPromotion($arguments),
             'mercadolivre_create_seller_campaign' => $this->mercadoLivreCreateSellerCampaign($arguments),
+            'mercadolivre_list_ads_advertisers' => $this->mercadoLivre()->listAdsAdvertisers($this->mercadoLivreCompanyId($arguments)),
+            'mercadolivre_list_ads_campaigns' => $this->mercadoLivreListAdsCampaigns($arguments),
+            'mercadolivre_get_ads_campaign' => $this->mercadoLivreGetAdsCampaign($arguments),
+            'mercadolivre_list_ads_campaign_ads' => $this->mercadoLivreListAdsCampaignAds($arguments),
+            'mercadolivre_update_ads_campaign' => $this->mercadoLivreUpdateAdsCampaign($arguments),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -709,6 +733,115 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->createSellerCampaign($this->mercadoLivreCompanyId($arguments), trim($name), $dates[0], $dates[1]);
+    }
+
+    private function mercadoLivreAdsCampaignId(array $arguments): string
+    {
+        $id = $arguments['campaign_id'] ?? null;
+        if (!is_string($id) || preg_match('/^[1-9][0-9]{0,19}$/', trim($id)) !== 1) {
+            throw new \InvalidArgumentException('campaign_id must be the numeric Product Ads campaign id');
+        }
+
+        return trim($id);
+    }
+
+    private function mercadoLivreAdsAdvertiserId(array $arguments): ?string
+    {
+        $id = $arguments['advertiser_id'] ?? null;
+        if ($id === null) {
+            return null;
+        }
+        if (!is_string($id) || preg_match('/^[0-9]{1,20}$/', trim($id)) !== 1) {
+            throw new \InvalidArgumentException('advertiser_id must be numeric');
+        }
+
+        return trim($id);
+    }
+
+    /** @return array{0: ?string, 1: ?string, 2: ?array} date_from, date_to, metrics */
+    private function mercadoLivreAdsWindow(array $arguments): array
+    {
+        $dates = [];
+        foreach (['date_from', 'date_to'] as $field) {
+            $value = $arguments[$field] ?? null;
+            if ($value !== null && (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1)) {
+                throw new \InvalidArgumentException($field . ' must look like 2026-12-01');
+            }
+            $dates[] = $value;
+        }
+        $metrics = $arguments['metrics'] ?? null;
+        if ($metrics !== null) {
+            if (!is_array($metrics) || !array_is_list($metrics) || count($metrics) > 30) {
+                throw new \InvalidArgumentException('metrics must be a list of metric names');
+            }
+            foreach ($metrics as $metric) {
+                if (!is_string($metric) || !in_array($metric, self::MERCADOLIVRE_ADS_METRICS, true)) {
+                    throw new \InvalidArgumentException('metrics contains an unknown metric');
+                }
+            }
+        }
+
+        return [$dates[0], $dates[1], $metrics];
+    }
+
+    private function mercadoLivreAdsPaging(array $arguments, int $maxLimit): array
+    {
+        $limit = $arguments['limit'] ?? 50;
+        $offset = $arguments['offset'] ?? 0;
+        if (!is_int($limit) || $limit < 1 || $limit > $maxLimit || !is_int($offset) || $offset < 0 || $offset > 9999) {
+            throw new \InvalidArgumentException('limit/offset are invalid');
+        }
+
+        return [$limit, $offset];
+    }
+
+    private function mercadoLivreListAdsCampaigns(array $arguments): array
+    {
+        [$from, $to, $metrics] = $this->mercadoLivreAdsWindow($arguments);
+        [$limit, $offset] = $this->mercadoLivreAdsPaging($arguments, 50);
+        $status = $arguments['status'] ?? null;
+        $summary = $arguments['summary'] ?? false;
+        if (($status !== null && !in_array($status, ['active', 'paused', 'deleted'], true)) || !is_bool($summary)) {
+            throw new \InvalidArgumentException('status/summary are invalid');
+        }
+
+        return $this->mercadoLivre()->listAdsCampaigns($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreAdsAdvertiserId($arguments), $status, $from, $to, $metrics, $limit, $offset, $summary);
+    }
+
+    private function mercadoLivreGetAdsCampaign(array $arguments): array
+    {
+        [$from, $to, $metrics] = $this->mercadoLivreAdsWindow($arguments);
+
+        return $this->mercadoLivre()->getAdsCampaign($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreAdsCampaignId($arguments), $this->mercadoLivreAdsAdvertiserId($arguments), $from, $to, $metrics);
+    }
+
+    private function mercadoLivreListAdsCampaignAds(array $arguments): array
+    {
+        [$from, $to, $metrics] = $this->mercadoLivreAdsWindow($arguments);
+        [$limit, $offset] = $this->mercadoLivreAdsPaging($arguments, 200);
+        $status = $arguments['status'] ?? null;
+        if ($status !== null && (!is_string($status) || preg_match('/^[a-z_]{3,20}$/', $status) !== 1)) {
+            throw new \InvalidArgumentException('status is invalid');
+        }
+
+        return $this->mercadoLivre()->listAdsCampaignAds($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreAdsCampaignId($arguments), $this->mercadoLivreAdsAdvertiserId($arguments), $from, $to, $metrics, $status, $limit, $offset);
+    }
+
+    private function mercadoLivreUpdateAdsCampaign(array $arguments): array
+    {
+        $status = $arguments['status'] ?? null;
+        $budget = $arguments['budget'] ?? null;
+        if ($status === null && $budget === null) {
+            throw new \InvalidArgumentException('status (active|paused) and/or budget is required');
+        }
+        if ($status !== null && !in_array($status, ['active', 'paused'], true)) {
+            throw new \InvalidArgumentException('status must be active or paused');
+        }
+        if ($budget !== null && (!(is_int($budget) || is_float($budget)) || $budget < 1 || $budget > 100000)) {
+            throw new \InvalidArgumentException('budget must be a number between 1 and 100000 (daily budget)');
+        }
+
+        return $this->mercadoLivre()->updateAdsCampaign($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreAdsCampaignId($arguments), $status, $budget === null ? null : (float) $budget, $this->mercadoLivreAdsAdvertiserId($arguments));
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array
