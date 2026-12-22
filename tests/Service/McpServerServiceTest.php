@@ -406,6 +406,12 @@ final class McpServerServiceTest extends TestCase
             public function getPricingAutomation(int $companyId, string $itemId): array { return []; }
             public function getCatalogEligibility(int $companyId, array $itemIds): array { return []; }
             public function optInCatalogListing(int $companyId, string $itemId, string $catalogProductId, ?int $variationId = null): array { return []; }
+            public function listPromotions(int $companyId): array { return []; }
+            public function getPromotion(int $companyId, string $promotionId, string $promotionType, bool $includeItems = true, ?string $status = null, ?string $itemId = null, int $limit = 50, ?string $searchAfter = null): array { return []; }
+            public function getItemPromotions(int $companyId, string $itemId): array { return []; }
+            public function joinPromotion(int $companyId, string $itemId, array $input): array { return []; }
+            public function leavePromotion(int $companyId, string $itemId, string $promotionType, ?string $promotionId = null): array { return []; }
+            public function createSellerCampaign(int $companyId, string $name, string $startDate, string $finishDate): array { return []; }
             public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return []; }
             public function getItemClips(int $companyId, string $itemId): array { return []; }
             public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return []; }
