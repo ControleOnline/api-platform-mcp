@@ -86,6 +86,28 @@ interface McpMercadoLivreProviderInterface
      */
     public function optInCatalogListing(int $companyId, string $itemId, string $catalogProductId, ?int $variationId = null): array;
 
+    /** Promotions and campaigns of the seller: GET /seller-promotions/users/{user_id} (api-platform-integration#429). */
+    public function listPromotions(int $companyId): array;
+
+    /** One promotion and, optionally, its items (status=candidate = eligible): GET /seller-promotions/promotions/{id}[/items]. */
+    public function getPromotion(int $companyId, string $promotionId, string $promotionType, bool $includeItems = true, ?string $status = null, ?string $itemId = null, int $limit = 50, ?string $searchAfter = null): array;
+
+    /** Promotions of a listing with reference price and credibility range: GET /seller-promotions/items/{item}. */
+    public function getItemPromotions(int $companyId, string $itemId): array;
+
+    /**
+     * Joins a promotion by price (DEAL, SELLER_CAMPAIGN, PRICE_DISCOUNT); validated, answers before/after and logs.
+     *
+     * @param array<string, mixed> $input promotion_type, promotion_id, deal_price, top_deal_price, start_date, finish_date
+     */
+    public function joinPromotion(int $companyId, string $itemId, array $input): array;
+
+    /** Leaves one promotion; answers before/after and logs. */
+    public function leavePromotion(int $companyId, string $itemId, string $promotionType, ?string $promotionId = null): array;
+
+    /** Manual SELLER_CAMPAIGN (exception); answers the campaign and logs. */
+    public function createSellerCampaign(int $companyId, string $name, string $startDate, string $finishDate): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 
