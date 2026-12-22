@@ -23,7 +23,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
         'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
-        'mercadolivre_update_ads_campaign',
+        'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -227,6 +227,61 @@ final class McpMercadoLivreToolsTest extends TestCase
         self::assertArrayHasKey('mercadolivre_list_ads_campaigns', $names);
         self::assertArrayNotHasKey('mercadolivre_update_ads_campaign', $names);
         self::assertArrayHasKey('error', $this->call($readOnly, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'status' => 'paused']));
+        self::assertCount($calls, $provider->calls);
+    }
+
+    public function testFullToolsRouteToTheProviderAndValidateArguments(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        foreach (['mercadolivre_get_full_stock', 'mercadolivre_list_full_operations', 'mercadolivre_get_full_operation', 'mercadolivre_get_full_replenishment', 'mercadolivre_get_full_report', 'mercadolivre_get_full_stock_age'] as $read) {
+            self::assertNotContains($read, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertArrayHasKey($read, $tools);
+        }
+        self::assertFalse($tools['mercadolivre_sync_full_replenishment']['inputSchema']['additionalProperties']);
+        self::assertSame(['company_id'], $tools['mercadolivre_sync_full_replenishment']['inputSchema']['required']);
+
+        $this->assertOk($this->call($service, 'mercadolivre_get_full_stock', ['company_id' => 7, 'item_id' => 'MLB1557246024']));
+        self::assertSame(['getFullStock', [7, 'MLB1557246024', null, true]], $provider->calls[0]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_full_stock', ['company_id' => 7, 'inventory_ids' => ['LCQI05831', 'YLXH33638'], 'conditions' => false]));
+        self::assertSame(['getFullStock', [7, null, 'LCQI05831,YLXH33638', false]], $provider->calls[1]);
+        $this->assertOk($this->call($service, 'mercadolivre_list_full_operations', ['company_id' => 7, 'inventory_id' => 'LCQI05831', 'date_from' => '2026-12-01', 'date_to' => '2026-12-20', 'type' => 'inbound_reception', 'limit' => 50, 'scroll' => 'abc==']));
+        self::assertSame(['listFullOperations', [7, 'LCQI05831', '2026-12-01', '2026-12-20', 'inbound_reception', 50, 'abc==']], $provider->calls[2]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_full_operation', ['company_id' => 7, 'operation_id' => '329663159']));
+        self::assertSame(['getFullOperation', [7, '329663159']], $provider->calls[3]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_full_replenishment', ['company_id' => 7, 'shipping_urgency' => ['URGENT', 'THIS_WEEK'], 'product_tags' => ['STAR_PRODUCTS'], 'limit' => 5]));
+        self::assertSame(['getFullReplenishment', [7, null, 'BR', 'URGENT,THIS_WEEK', 'STAR_PRODUCTS', 5, 0]], $provider->calls[4]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_full_replenishment', ['company_id' => 7, 'user_product_id' => 'MLBU763575079']));
+        self::assertSame(['getFullReplenishment', [7, 'MLBU763575079', 'BR', null, null, 20, 0]], $provider->calls[5]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_full_report', ['company_id' => 7, 'country' => 'BR']));
+        self::assertSame(['getFullReport', [7, 'BR', null, null, 20, 0]], $provider->calls[6]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_full_stock_age', ['company_id' => 7, 'inventory_id' => 'LCQI05831', 'rates' => ['91-180' => 1.5, '181-270' => 3]]));
+        self::assertSame(['getFullStockAge', [7, 'LCQI05831', ['91-180' => 1.5, '181-270' => 3]]], $provider->calls[7]);
+        $this->assertOk($this->call($service, 'mercadolivre_sync_full_replenishment', ['company_id' => 7]));
+        self::assertSame(['syncFullReplenishment', [7, 'BR']], $provider->calls[8]);
+
+        $calls = count($provider->calls);
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_stock', ['company_id' => 7]), 'item_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_stock', ['company_id' => 7, 'item_id' => '../x']), 'item_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_stock', ['company_id' => 7, 'inventory_ids' => ['a/b']]), 'inventory_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_full_operations', ['company_id' => 7, 'inventory_id' => 'LCQI05831', 'date_from' => '01/12/2026']), 'date_from');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_full_operations', ['company_id' => 7]), 'inventory_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_operation', ['company_id' => 7, 'operation_id' => '12;x']), 'operation_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_replenishment', ['company_id' => 7, 'shipping_urgency' => ['SOON']]), 'shipping_urgency');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_replenishment', ['company_id' => 7, 'user_product_id' => 'MLB1']), 'user_product_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_report', ['company_id' => 7, 'limit' => 100]), 'limit');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_report', ['company_id' => 7, 'country' => 'br']), 'country');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_stock_age', ['company_id' => 7, 'inventory_id' => 'LCQI05831', 'rates' => ['999' => 1]]), 'rates');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_full_stock_age', ['company_id' => 7, 'inventory_id' => 'LCQI05831', 'rates' => ['0-30' => 5000]]), 'rates');
+        self::assertCount($calls, $provider->calls);
+
+        $readOnly = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+        $names = $this->toolsByName($readOnly);
+        self::assertArrayHasKey('mercadolivre_get_full_report', $names);
+        self::assertArrayNotHasKey('mercadolivre_sync_full_replenishment', $names);
+        self::assertArrayHasKey('error', $this->call($readOnly, 'mercadolivre_sync_full_replenishment', ['company_id' => 7]));
         self::assertCount($calls, $provider->calls);
     }
 
@@ -605,6 +660,13 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function getAdsCampaign(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listAdsCampaignAds(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, ?string $status = null, int $limit = 50, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function updateAdsCampaign(int $companyId, string $campaignId, ?string $status = null, ?float $budget = null, ?string $advertiserId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getFullStock(int $companyId, ?string $itemId = null, ?string $inventoryIds = null, bool $conditions = true): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listFullOperations(int $companyId, string $inventoryId, ?string $dateFrom = null, ?string $dateTo = null, ?string $type = null, int $limit = 100, ?string $scroll = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getFullOperation(int $companyId, string $operationId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getFullReplenishment(int $companyId, ?string $userProductId = null, string $country = 'BR', ?string $shippingUrgency = null, ?string $productTags = null, int $limit = 20, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getFullReport(int $companyId, string $country = 'BR', ?string $shippingUrgency = null, ?string $productTags = null, int $limit = 20, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getFullStockAge(int $companyId, string $inventoryId, ?array $rates = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function syncFullReplenishment(int $companyId, string $country = 'BR'): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array { return $this->record(__FUNCTION__, func_get_args()); }

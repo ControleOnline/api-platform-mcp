@@ -127,6 +127,26 @@ interface McpMercadoLivreProviderInterface
     /** Pauses/activates and/or changes the daily budget of a campaign; validated, answers before/after and logs. */
     public function updateAdsCampaign(int $companyId, string $campaignId, ?string $status = null, ?float $budget = null, ?string $advertiserId = null): array;
 
+    /** Full stock by inventory_id or listing: GET /inventories/{id}/stock/fulfillment (api-platform-integration#431). Read-only. */
+    public function getFullStock(int $companyId, ?string $itemId = null, ?string $inventoryIds = null, bool $conditions = true): array;
+
+    /** Full stock operations of an inventory_id (60 days per query, 12 months back). Read-only. */
+    public function listFullOperations(int $companyId, string $inventoryId, ?string $dateFrom = null, ?string $dateTo = null, ?string $type = null, int $limit = 100, ?string $scroll = null): array;
+
+    public function getFullOperation(int $companyId, string $operationId): array;
+
+    /** Replenishment planning of one User Product, or (without it) a page of the seller's products. Read-only. */
+    public function getFullReplenishment(int $companyId, ?string $userProductId = null, string $country = 'BR', ?string $shippingUrgency = null, ?string $productTags = null, int $limit = 20, int $offset = 0): array;
+
+    /** Planning + Full stock per product with totals. Read-only. */
+    public function getFullReport(int $companyId, string $country = 'BR', ?string $shippingUrgency = null, ?string $productTags = null, int $limit = 20, int $offset = 0): array;
+
+    /** ESTIMATED stock age by band (FIFO over the operations) and cost estimate with the rates informed. Read-only. @param array<string, int|float>|null $rates */
+    public function getFullStockAge(int $companyId, string $inventoryId, ?array $rates = null): array;
+
+    /** Manual run of the Full replenishment sync into the ERP; answers before/after and logs. */
+    public function syncFullReplenishment(int $companyId, string $country = 'BR'): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 
