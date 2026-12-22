@@ -171,6 +171,45 @@ interface McpMercadoLivreProviderInterface
     /** Answers the buyer of a pack (350 characters); the seller never starts a conversation; answers before/after and logs. */
     public function sendPackMessage(int $companyId, string $packId, string $text): array;
 
+    /** Claims (reclamações) of the seller as respondent; buyer personal data is not returned (api-platform-integration#433). */
+    public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array;
+
+    /** Claim + detail + the seller available actions + reputation impact. */
+    public function getClaim(int $companyId, string $claimId): array;
+
+    public function getClaimMessages(int $companyId, string $claimId): array;
+
+    public function getClaimEvidences(int $companyId, string $claimId): array;
+
+    public function getClaimHistory(int $companyId, string $claimId): array;
+
+    /** Expected resolutions and the partial refund offers. */
+    public function getClaimResolutions(int $companyId, string $claimId): array;
+
+    /** The return linked to the claim, its reviews and cost. */
+    public function getClaimReturn(int $companyId, string $claimId): array;
+
+    public function listReturnReasons(int $companyId, string $claimId): array;
+
+    /** Message to the complainant or the mediator; only with the matching available action; answers before/after and logs. */
+    public function sendClaimMessage(int $companyId, string $claimId, string $receiverRole, string $text): array;
+
+    public function openClaimDispute(int $companyId, string $claimId): array;
+
+    /** Full refund; $confirm must be true. */
+    public function refundClaim(int $companyId, string $claimId, bool $confirm): array;
+
+    /** Partial refund among the offered percentages; $confirm must be true. */
+    public function partialRefundClaim(int $companyId, string $claimId, float $percentage, bool $confirm): array;
+
+    public function allowClaimReturn(int $companyId, string $claimId): array;
+
+    /** Proof of shipping or shipping promise; $confirm must be true. @param array<string, mixed> $evidence */
+    public function addClaimShippingEvidence(int $companyId, string $claimId, array $evidence, bool $confirm): array;
+
+    /** Return review (empty = OK; reason + message = failed); $confirm must be true. @param array<string, mixed> $review */
+    public function reviewClaimReturn(int $companyId, string $claimId, array $review, bool $confirm): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 
