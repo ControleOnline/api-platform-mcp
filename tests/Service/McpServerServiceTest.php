@@ -434,6 +434,21 @@ final class McpServerServiceTest extends TestCase
             public function listUnreadMessages(int $companyId): array { return []; }
             public function getPackMessages(int $companyId, string $packId, int $limit = 50, int $offset = 0): array { return []; }
             public function sendPackMessage(int $companyId, string $packId, string $text): array { return []; }
+            public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return []; }
+            public function getClaim(int $companyId, string $claimId): array { return []; }
+            public function getClaimMessages(int $companyId, string $claimId): array { return []; }
+            public function getClaimEvidences(int $companyId, string $claimId): array { return []; }
+            public function getClaimHistory(int $companyId, string $claimId): array { return []; }
+            public function getClaimResolutions(int $companyId, string $claimId): array { return []; }
+            public function getClaimReturn(int $companyId, string $claimId): array { return []; }
+            public function listReturnReasons(int $companyId, string $claimId): array { return []; }
+            public function sendClaimMessage(int $companyId, string $claimId, string $receiverRole, string $text): array { return []; }
+            public function openClaimDispute(int $companyId, string $claimId): array { return []; }
+            public function refundClaim(int $companyId, string $claimId, bool $confirm): array { return []; }
+            public function partialRefundClaim(int $companyId, string $claimId, float $percentage, bool $confirm): array { return []; }
+            public function allowClaimReturn(int $companyId, string $claimId): array { return []; }
+            public function addClaimShippingEvidence(int $companyId, string $claimId, array $evidence, bool $confirm): array { return []; }
+            public function reviewClaimReturn(int $companyId, string $claimId, array $review, bool $confirm): array { return []; }
             public function getItemClips(int $companyId, string $itemId): array { return []; }
             public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return []; }
         };
