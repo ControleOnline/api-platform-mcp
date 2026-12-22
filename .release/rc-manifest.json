@@ -1,18 +1,19 @@
 {
   "version": "1.0.87",
-  "rc": 3,
-  "branch": "rc/1.0.87-rc.3",
+  "rc": 4,
+  "branch": "rc/1.0.87-rc.4",
   "baseMaster": "6530f383fd6cd9020a0f7ff3abb23a409e64937b",
   "baseTag": "v1.0.86",
   "tasks": [
     407,
     413,
-    427
+    427,
+    428
   ],
   "taskRepository": "ControleOnline/api-platform-integration",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "c4b8a0930933190f1ac39141ea8a927d382634ef"
+    "ControleOnline/api-platform-mcp": "958dfffc9bee81de12a3dddbc1c6b578af859066"
   },
   "integration": [
     {
@@ -29,12 +30,18 @@
       "task": 413,
       "source": "task-413 @82e69a7 (cherry-pick -x; PR #256 em dev)",
       "result": "c4b8a0930933190f1ac39141ea8a927d382634ef"
+    },
+    {
+      "task": 428,
+      "source": "task-428 @97d94e3 (cherry-pick -x; PR #258 em dev)",
+      "result": "958dfffc9bee81de12a3dddbc1c6b578af859066"
     }
   ],
   "validation": {
     "rc1": "Preço mínimo/automação de preços do Mercado Livre (api-platform-integration#427, épico #415). Cherry-pick -x apenas do commit da task; testes unitários verdes (CI do PR em dev).",
     "rc2": "Tool MCP mercadolivre_get_order_finance (api-platform-integration#407). Staging (rc/1.0.87-rc.1) + cherry-pick -x apenas do commit da task; testes unitários verdes.",
-    "rc3": "Tools MCP mercadolivre_get_price_to_win e mercadolivre_list_losing_items (api-platform-integration#413). Staging (rc/1.0.87-rc.2) + cherry-pick -x apenas do commit da task; testes unitários verdes."
+    "rc3": "Tools MCP mercadolivre_get_price_to_win e mercadolivre_list_losing_items (api-platform-integration#413). Staging (rc/1.0.87-rc.2) + cherry-pick -x apenas do commit da task; testes unitários verdes.",
+    "rc4": "Tools MCP mercadolivre_get_catalog_eligibility e mercadolivre_optin_catalog_listing (api-platform-integration#428). Staging (rc/1.0.87-rc.3) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 23/23 e McpServerServiceTest 14/14."
   },
-  "preserves": "rc/1.0.87-rc.2 (staging: api-platform-integration#407, #427)"
+  "preserves": "rc/1.0.87-rc.3 (staging: api-platform-integration#407, #413, #427)"
 }

@@ -70,6 +70,22 @@ interface McpMercadoLivreProviderInterface
      */
     public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array;
 
+    /**
+     * Catalog eligibility of 1 to 20 listings: GET /items/{id}/catalog_listing_eligibility or
+     * /multiget/catalog_listing_eligibility (status READY_FOR_OPTIN, ALREADY_OPTED_IN, COMPETING, ..., per variation).
+     * Read-only (api-platform-integration#428).
+     *
+     * @param list<string> $itemIds
+     */
+    public function getCatalogEligibility(int $companyId, array $itemIds): array;
+
+    /**
+     * Opt-in of a traditional listing (or one variation) into a catalog product: POST /items/catalog_listings. Only
+     * sent when the eligibility just read is READY_FOR_OPTIN; answers before/after and logs the change
+     * (api-platform-integration#428).
+     */
+    public function optInCatalogListing(int $companyId, string $itemId, string $catalogProductId, ?int $variationId = null): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 
