@@ -19,6 +19,7 @@ final class McpBusinessTools
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
         'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
+        'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -27,6 +28,8 @@ final class McpBusinessTools
         'title', 'price', 'available_quantity', 'pictures', 'attributes', 'variations',
         'shipping', 'sale_terms', 'video_id', 'condition', 'seller_custom_field',
     ];
+    public const MERCADOLIVRE_PROMOTION_TYPES = ['DEAL', 'MARKETPLACE_CAMPAIGN', 'DOD', 'LIGHTNING', 'VOLUME', 'PRICE_DISCOUNT', 'PRE_NEGOTIATED', 'SELLER_CAMPAIGN', 'SMART', 'PRICE_MATCHING', 'UNHEALTHY_STOCK', 'SELLER_COUPON_CAMPAIGN'];
+    private const MERCADOLIVRE_PROMOTION_ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/';
     private const MERCADOLIVRE_ID_PATTERN = '/^[A-Z]{3}[0-9]{1,20}$/';
     private const DATASETS = [
         'sales', 'orders', 'invoices', 'products', 'inventory', 'wallets',
@@ -74,6 +77,9 @@ final class McpBusinessTools
             ['mercadolivre_get_price_to_win', 'Reads the catalog competition of a Mercado Livre listing live (GET /items/{item}/price_to_win): status (winning, competing = losing to a competitor, sharing_first_place, or no_data when the listing is outside the catalog or Mercado Livre has no reading: never reported as winning), our price, the price to win, the difference, the best competitor (price, free shipping) and the opportunity/boost conditions. With include_offers=true it also lists the offers of the other sellers of the catalog product. Read-only: it changes no price.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'include_offers' => ['type' => 'boolean', 'default' => false]], ['company_id', 'item_id']],
             ['mercadolivre_list_losing_items', 'Lists the competition of the catalog listings of the company from the stored readings (scheduled sync): counts per status and the listings of the chosen status, by default the ones LOSING to a competitor, biggest gap to win first, with our price, price to win, best competitor, configured minimum price and reading date. refresh=true first reads the listings with the oldest reading (rate limited, up to 60 per call). Never changes a price.', $company + ['status' => ['type' => 'string', 'enum' => ['losing', 'sharing_first_place', 'winning', 'no_data', 'all'], 'default' => 'losing'], 'refresh' => ['type' => 'boolean', 'default' => false], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'default' => 100]], ['company_id']],
             ['mercadolivre_get_catalog_eligibility', 'Reads the catalog eligibility of 1 to 20 Mercado Livre listings (GET /items/{item}/catalog_listing_eligibility, or /multiget/catalog_listing_eligibility for several): status READY_FOR_OPTIN (can be opted into the catalog), ALREADY_OPTED_IN, COMPETING, PRODUCT_INACTIVE, NOT_ELIGIBLE, CLOSED or unknown (never reported as eligible), per variation when the listing has variations, with counts per status. Read-only. Use it before mercadolivre_optin_catalog_listing.', $company + ['item_ids' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 20, 'items' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$'], 'description' => 'Mercado Livre item ids, e.g. MLB1234567890.']], ['company_id', 'item_ids']],
+            ['mercadolivre_list_promotions', 'Lists the promotions and campaigns of the Mercado Livre seller (GET /seller-promotions/users/{user_id}): id, type (DEAL, SELLER_CAMPAIGN, MARKETPLACE_CAMPAIGN, SMART, ...), status, name and dates, with counts per type and status. Read-only.', $company, ['company_id']],
+            ['mercadolivre_get_promotion', 'Reads one promotion (GET /seller-promotions/promotions/{id}) and, with include_items=true, its items (…/items; status=candidate lists the eligible items) with price, reference price and credibility range. Page with search_after from paging. Read-only.', $company + ['promotion_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$', 'description' => 'Promotion id, e.g. P-MLB1806015 or C-MLB14160.'], 'promotion_type' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_PROMOTION_TYPES], 'include_items' => ['type' => 'boolean', 'default' => true], 'status' => ['type' => 'string', 'pattern' => '^[a-z_]{3,30}$', 'description' => 'Item status filter, e.g. candidate, started, pending.'], 'item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'default' => 50], 'search_after' => ['type' => 'string', 'maxLength' => 600]], ['company_id', 'promotion_id', 'promotion_type']],
+            ['mercadolivre_get_item_promotions', 'Reads the promotions of one Mercado Livre listing (GET /seller-promotions/items/{item}): status per promotion (candidate = can join), current price, reference price (original_price) and the credibility range (min, maximum credible and suggested price) Mercado Livre accepts. Read it before mercadolivre_add_item_to_promotion. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -147,6 +153,29 @@ final class McpBusinessTools
                     'catalog_product_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Catalog product id, e.g. MLB12345678.'],
                     'variation_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Required when the listing has variations.'],
                 ], 'required' => ['company_id', 'item_id', 'catalog_product_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_add_item_to_promotion',
+                'description' => 'Joins a Mercado Livre listing to a promotion by price (POST /seller-promotions/items/{item}). DEAL and SELLER_CAMPAIGN need promotion_id and the listing must be a candidate there; PRICE_DISCOUNT (individual discount) needs start_date and finish_date (local AAAA-MM-DDTHH:MM:SS, today or later, up to 14 days). deal_price must be below the reference price, a 5% to 80% discount and inside the credible range Mercado Livre reports; top_deal_price (optional) is for top buyers and below deal_price. Reads before, refuses invalid requests without sending, reads after, answers with before/after and logs the change. The listing base price is not changed. Read mercadolivre_get_item_promotions first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'promotion_type' => ['type' => 'string', 'enum' => ['DEAL', 'SELLER_CAMPAIGN', 'PRICE_DISCOUNT']],
+                    'promotion_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$', 'description' => 'Required for DEAL and SELLER_CAMPAIGN.'],
+                    'deal_price' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                    'top_deal_price' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                    'start_date' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$', 'description' => 'PRICE_DISCOUNT only.'],
+                    'finish_date' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$', 'description' => 'PRICE_DISCOUNT only.'],
+                ], 'required' => ['company_id', 'item_id', 'promotion_type', 'deal_price'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_remove_item_from_promotion',
+                'description' => 'Removes a Mercado Livre listing from one promotion (DELETE /seller-promotions/items/{item}?promotion_type=&promotion_id=; PRICE_DISCOUNT needs no promotion_id). Only sends when the listing is in that promotion, reads after, answers with before/after and logs the change. Never bulk deletes. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'promotion_type' => ['type' => 'string', 'enum' => ['DEAL', 'SELLER_CAMPAIGN', 'PRICE_DISCOUNT']],
+                    'promotion_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$', 'description' => 'Required for DEAL and SELLER_CAMPAIGN.'],
+                ], 'required' => ['company_id', 'item_id', 'promotion_type'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_create_seller_campaign',
+                'description' => 'Creates a manual seller campaign (POST /seller-promotions/promotions, SELLER_CAMPAIGN / FLEXIBLE_PERCENTAGE). Exception: campaigns normally come from Mercado Livre invitations. Dates are local AAAA-MM-DDTHH:MM:SS, start today or later, up to 14 days; a campaign with the same name is refused. Answers with the created campaign and logs the change. Add items afterwards with mercadolivre_add_item_to_promotion. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + [
+                    'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 100],
+                    'start_date' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$'],
+                    'finish_date' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$'],
+                ], 'required' => ['company_id', 'name', 'start_date', 'finish_date'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -313,6 +342,12 @@ final class McpBusinessTools
             'mercadolivre_get_price_to_win' => $this->mercadoLivreGetPriceToWin($arguments),
             'mercadolivre_list_losing_items' => $this->mercadoLivreListLosingItems($arguments),
             'mercadolivre_get_catalog_eligibility' => $this->mercadoLivreGetCatalogEligibility($arguments),
+            'mercadolivre_list_promotions' => $this->mercadoLivre()->listPromotions($this->mercadoLivreCompanyId($arguments)),
+            'mercadolivre_get_promotion' => $this->mercadoLivreGetPromotion($arguments),
+            'mercadolivre_get_item_promotions' => $this->mercadoLivre()->getItemPromotions($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments)),
+            'mercadolivre_add_item_to_promotion' => $this->mercadoLivreAddItemToPromotion($arguments),
+            'mercadolivre_remove_item_from_promotion' => $this->mercadoLivreRemoveItemFromPromotion($arguments),
+            'mercadolivre_create_seller_campaign' => $this->mercadoLivreCreateSellerCampaign($arguments),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -574,6 +609,106 @@ final class McpBusinessTools
             $this->mercadoLivreId(trim($product), 'catalog_product_id'),
             $variation
         );
+    }
+
+    private function mercadoLivrePromotionId(mixed $value, bool $required): ?string
+    {
+        if ($value === null && !$required) {
+            return null;
+        }
+        if (!is_string($value) || preg_match(self::MERCADOLIVRE_PROMOTION_ID_PATTERN, trim($value)) !== 1) {
+            throw new \InvalidArgumentException('promotion_id must look like P-MLB1806015');
+        }
+
+        return trim($value);
+    }
+
+    private function mercadoLivreGetPromotion(array $arguments): array
+    {
+        $type = $arguments['promotion_type'] ?? null;
+        if (!is_string($type) || !in_array($type, self::MERCADOLIVRE_PROMOTION_TYPES, true)) {
+            throw new \InvalidArgumentException('promotion_type is invalid');
+        }
+        $include = $arguments['include_items'] ?? true;
+        $status = $arguments['status'] ?? null;
+        $limit = $arguments['limit'] ?? 50;
+        $after = $arguments['search_after'] ?? null;
+        if (!is_bool($include) || ($status !== null && (!is_string($status) || preg_match('/^[a-z_]{3,30}$/', $status) !== 1))
+            || !is_int($limit) || $limit < 1 || $limit > 50 || ($after !== null && (!is_string($after) || strlen($after) > 600))) {
+            throw new \InvalidArgumentException('include_items/status/limit/search_after are invalid');
+        }
+        $itemId = $arguments['item_id'] ?? null;
+        if ($itemId !== null) {
+            $itemId = $this->mercadoLivreId(is_string($itemId) ? trim($itemId) : '', 'item_id');
+        }
+
+        return $this->mercadoLivre()->getPromotion($this->mercadoLivreCompanyId($arguments), $this->mercadoLivrePromotionId($arguments['promotion_id'] ?? null, true), $type, $include, $status, $itemId, $limit, $after);
+    }
+
+    private function mercadoLivreAddItemToPromotion(array $arguments): array
+    {
+        $type = $arguments['promotion_type'] ?? null;
+        if (!is_string($type) || !in_array($type, ['DEAL', 'SELLER_CAMPAIGN', 'PRICE_DISCOUNT'], true)) {
+            throw new \InvalidArgumentException('promotion_type must be DEAL, SELLER_CAMPAIGN or PRICE_DISCOUNT');
+        }
+        $price = $arguments['deal_price'] ?? null;
+        $top = $arguments['top_deal_price'] ?? null;
+        if (!(is_int($price) || is_float($price)) || $price <= 0) {
+            throw new \InvalidArgumentException('deal_price must be a number greater than zero');
+        }
+        if ($top !== null && (!(is_int($top) || is_float($top)) || $top <= 0 || $top >= $price)) {
+            throw new \InvalidArgumentException('top_deal_price must be greater than zero and below deal_price');
+        }
+        $input = ['promotion_type' => $type, 'deal_price' => $price];
+        if ($type === 'PRICE_DISCOUNT') {
+            foreach (['start_date', 'finish_date'] as $field) {
+                $value = $arguments[$field] ?? null;
+                if (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/', $value) !== 1) {
+                    throw new \InvalidArgumentException($field . ' must look like 2026-12-23T00:00:00');
+                }
+                $input[$field] = $value;
+            }
+        } else {
+            $input['promotion_id'] = $this->mercadoLivrePromotionId($arguments['promotion_id'] ?? null, true);
+        }
+        if ($top !== null) {
+            $input['top_deal_price'] = $top;
+        }
+
+        return $this->mercadoLivre()->joinPromotion($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $input);
+    }
+
+    private function mercadoLivreRemoveItemFromPromotion(array $arguments): array
+    {
+        $type = $arguments['promotion_type'] ?? null;
+        if (!is_string($type) || !in_array($type, ['DEAL', 'SELLER_CAMPAIGN', 'PRICE_DISCOUNT'], true)) {
+            throw new \InvalidArgumentException('promotion_type must be DEAL, SELLER_CAMPAIGN or PRICE_DISCOUNT');
+        }
+
+        return $this->mercadoLivre()->leavePromotion(
+            $this->mercadoLivreCompanyId($arguments),
+            $this->mercadoLivreItemId($arguments),
+            $type,
+            $this->mercadoLivrePromotionId($arguments['promotion_id'] ?? null, $type !== 'PRICE_DISCOUNT')
+        );
+    }
+
+    private function mercadoLivreCreateSellerCampaign(array $arguments): array
+    {
+        $name = $arguments['name'] ?? null;
+        if (!is_string($name) || trim($name) === '' || mb_strlen($name) > 100) {
+            throw new \InvalidArgumentException('name is required (up to 100 characters)');
+        }
+        $dates = [];
+        foreach (['start_date', 'finish_date'] as $field) {
+            $value = $arguments[$field] ?? null;
+            if (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/', $value) !== 1) {
+                throw new \InvalidArgumentException($field . ' must look like 2026-12-23T00:00:00');
+            }
+            $dates[] = $value;
+        }
+
+        return $this->mercadoLivre()->createSellerCampaign($this->mercadoLivreCompanyId($arguments), trim($name), $dates[0], $dates[1]);
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array
