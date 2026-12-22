@@ -23,6 +23,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
         'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
+        'mercadolivre_update_ads_campaign',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -182,6 +183,51 @@ final class McpMercadoLivreToolsTest extends TestCase
             self::assertArrayNotHasKey($write, $names);
             self::assertArrayHasKey('error', $this->call($readOnly, $write, ['company_id' => 7, 'item_id' => 'MLB1', 'promotion_type' => 'PRICE_DISCOUNT', 'deal_price' => 80]));
         }
+    }
+
+    public function testAdsToolsRouteToTheProviderAndValidateArguments(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        foreach (['mercadolivre_list_ads_advertisers', 'mercadolivre_list_ads_campaigns', 'mercadolivre_get_ads_campaign', 'mercadolivre_list_ads_campaign_ads'] as $read) {
+            self::assertNotContains($read, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertArrayHasKey($read, $tools);
+        }
+        self::assertFalse($tools['mercadolivre_update_ads_campaign']['inputSchema']['additionalProperties']);
+        self::assertSame(['company_id', 'campaign_id'], $tools['mercadolivre_update_ads_campaign']['inputSchema']['required']);
+
+        $this->assertOk($this->call($service, 'mercadolivre_list_ads_advertisers', ['company_id' => 7]));
+        self::assertSame(['listAdsAdvertisers', [7]], $provider->calls[0]);
+        $this->assertOk($this->call($service, 'mercadolivre_list_ads_campaigns', ['company_id' => 7, 'status' => 'active', 'date_from' => '2026-12-01', 'date_to' => '2026-12-20', 'metrics' => ['cost', 'roas'], 'summary' => true]));
+        self::assertSame(['listAdsCampaigns', [7, null, 'active', '2026-12-01', '2026-12-20', ['cost', 'roas'], 50, 0, true]], $provider->calls[1]);
+        $this->assertOk($this->call($service, 'mercadolivre_get_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'advertiser_id' => '882927']));
+        self::assertSame(['getAdsCampaign', [7, '355189450', '882927', null, null, null]], $provider->calls[2]);
+        $this->assertOk($this->call($service, 'mercadolivre_list_ads_campaign_ads', ['company_id' => 7, 'campaign_id' => '355189450', 'status' => 'paused', 'limit' => 100]));
+        self::assertSame(['listAdsCampaignAds', [7, '355189450', null, null, null, null, 'paused', 100, 0]], $provider->calls[3]);
+        $this->assertOk($this->call($service, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'status' => 'paused', 'budget' => 80]));
+        self::assertSame(['updateAdsCampaign', [7, '355189450', 'paused', 80.0, null]], $provider->calls[4]);
+        $this->assertOk($this->call($service, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'status' => 'active']));
+        self::assertSame(['updateAdsCampaign', [7, '355189450', 'active', null, null]], $provider->calls[5]);
+
+        $calls = count($provider->calls);
+        $this->assertToolError($this->call($service, 'mercadolivre_get_ads_campaign', ['company_id' => 7, 'campaign_id' => '12; DROP']), 'campaign_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_ads_campaigns', ['company_id' => 7, 'metrics' => ['clicks', 'drop']]), 'metric');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_ads_campaigns', ['company_id' => 7, 'date_from' => '01/12/2026']), 'date_from');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_ads_campaigns', ['company_id' => 7, 'limit' => 500]), 'limit');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450']), 'status');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'status' => 'deleted']), 'status');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'budget' => 0]), 'budget');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'budget' => 'muito']), 'budget');
+        self::assertCount($calls, $provider->calls);
+
+        $readOnly = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+        $names = $this->toolsByName($readOnly);
+        self::assertArrayHasKey('mercadolivre_list_ads_campaigns', $names);
+        self::assertArrayNotHasKey('mercadolivre_update_ads_campaign', $names);
+        self::assertArrayHasKey('error', $this->call($readOnly, 'mercadolivre_update_ads_campaign', ['company_id' => 7, 'campaign_id' => '355189450', 'status' => 'paused']));
+        self::assertCount($calls, $provider->calls);
     }
 
     public function testCompetitionToolsAreReadOnlyAndRouteToTheProvider(): void
@@ -554,6 +600,11 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function joinPromotion(int $companyId, string $itemId, array $input): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function leavePromotion(int $companyId, string $itemId, string $promotionType, ?string $promotionId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function createSellerCampaign(int $companyId, string $name, string $startDate, string $finishDate): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listAdsAdvertisers(int $companyId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listAdsCampaigns(int $companyId, ?string $advertiserId = null, ?string $status = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, int $limit = 50, int $offset = 0, bool $summary = false): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getAdsCampaign(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listAdsCampaignAds(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, ?string $status = null, int $limit = 50, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function updateAdsCampaign(int $companyId, string $campaignId, ?string $status = null, ?float $budget = null, ?string $advertiserId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array { return $this->record(__FUNCTION__, func_get_args()); }
