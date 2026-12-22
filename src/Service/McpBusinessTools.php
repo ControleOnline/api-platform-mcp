@@ -25,6 +25,7 @@ final class McpBusinessTools
         'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
         'mercadolivre_add_pack_note', 'mercadolivre_get_shipment_label', 'mercadolivre_send_order_feedback', 'mercadolivre_reply_order_feedback',
         'mercadolivre_add_listing_picture', 'mercadolivre_remove_listing_picture', 'mercadolivre_reorder_listing_pictures', 'mercadolivre_add_listing_variation', 'mercadolivre_update_listing_variation', 'mercadolivre_remove_listing_variation', 'mercadolivre_set_listing_attributes', 'mercadolivre_change_listing_type',
+        'mercadolivre_retry_notification', 'mercadolivre_reprocess_missed_feeds',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -148,6 +149,10 @@ final class McpBusinessTools
             ['mercadolivre_get_listing_moderation', 'Active moderation of a listing (GET /moderations/last_moderation/{id}-ITM): filter name, reason, remedy (what to fix) and the evidence (picture id, category), with the listing status and sub_status. moderated=false when none. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
             ['mercadolivre_get_listing_types', 'Current listing type of a listing and the types Mercado Livre allows now: available, upgrades and downgrades. Use it before mercadolivre_change_listing_type. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
             ['mercadolivre_get_listing_visits', 'Visits of a listing per day in a window (last 1 to 150 days, optionally ending at a date) plus the lifetime total. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'last' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 150, 'default' => 30], 'ending' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$']], ['company_id', 'item_id']],
+            ['mercadolivre_get_notification_topics', 'Notification (webhook) topics of Mercado Livre: each one with its group, how the integration handles it (sync = local copy refreshed, attention = may need the seller, info, archive), the MCP tool that reads the news, how many events arrived in the last days by status and whether the topic is recommended. Also says where to subscribe the topics: that is a setting of the application in the Mercado Livre panel (no API). Read-only.', $company + ['days' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 30, 'default' => 7]], ['company_id']],
+            ['mercadolivre_list_notifications', 'Notifications (webhook events) received, newest first, from the integration queue: topic, actions, resource, status (queued|processing|processed|error; pending = not processed), what the system did (summary), whether it needs the seller (attention=true: unanswered question, new message, claim with seller action, promotion candidate) and which tool opens it (tool + tool_args). Filter by topic, status, attention_only and since. Use it as the inbox of what happened in Mercado Livre. Read-only.', $company + ['topic' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{3,40}$', 'description' => 'Notification topic, e.g. orders_v2, questions, post_purchase, items_prices (see mercadolivre_get_notification_topics).'], 'status' => ['type' => 'string', 'enum' => ['queued', 'processing', 'processed', 'error', 'pending']], 'attention_only' => ['type' => 'boolean', 'default' => False], 'since' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 30], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0]], ['company_id']],
+            ['mercadolivre_get_notification', 'One notification event with the reaction of the system (summary, attention, detail, tool to open it). Read-only.', $company + ['event_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,18}$', 'description' => 'Event id (from mercadolivre_list_notifications).']], ['company_id', 'event_id']],
+            ['mercadolivre_get_missed_feeds', 'Notifications Mercado Livre could not deliver (no HTTP 200 after 8 tries; GET /missed_feeds?app_id=, kept only 2 days), optionally of one topic. Read-only; use mercadolivre_reprocess_missed_feeds to process them.', $company + ['topic' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{3,40}$', 'description' => 'Notification topic, e.g. orders_v2, questions, post_purchase, items_prices (see mercadolivre_get_notification_topics).'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0]], ['company_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -324,6 +329,12 @@ final class McpBusinessTools
             $definitions[] = ['name' => 'mercadolivre_change_listing_type',
                 'description' => 'Changes the listing type (POST /items/{id}/listing_type), only to a type Mercado Livre allows now (see mercadolivre_get_listing_types). It changes fees and exposure, so confirm=true is required. Reads before and after and answers before/after (also logged). Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'listing_type_id' => ['type' => 'string', 'pattern' => '^[a-z_]{3,30}$', 'description' => 'e.g. gold_special, gold_pro.'], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: fees and exposure change.']], 'required' => ['company_id', 'item_id', 'listing_type_id', 'confirm'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_retry_notification',
+                'description' => 'Puts a FAILED notification event (status error, after the automatic retries) back in the integration queue to be processed again; the worker reprocesses it idempotently. Answers before/after. Events that are not in error are refused. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['event_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,18}$', 'description' => 'Event id (from mercadolivre_list_notifications).']], 'required' => ['company_id', 'event_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_reprocess_missed_feeds',
+                'description' => 'Reads GET /missed_feeds (notifications Mercado Livre could not deliver, kept 2 days) and passes the ones of this seller through the same queue as the webhook, without duplicating what was already received (queued/duplicates counts in the answer; run again if has_more). Optional topic. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['topic' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{3,40}$', 'description' => 'Notification topic, e.g. orders_v2, questions, post_purchase, items_prices (see mercadolivre_get_notification_topics).']], 'required' => ['company_id'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -564,6 +575,12 @@ final class McpBusinessTools
             'mercadolivre_remove_listing_variation' => $this->mercadoLivre()->removeListingVariation($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $this->mercadoLivreNumericId($arguments, 'variation_id'), $this->mercadoLivreOptionalConfirm($arguments)),
             'mercadolivre_set_listing_attributes' => $this->mercadoLivreSetListingAttributes($arguments),
             'mercadolivre_change_listing_type' => $this->mercadoLivreChangeListingType($arguments),
+            'mercadolivre_get_notification_topics' => $this->mercadoLivre()->getNotificationTopics($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreBoundedInt($arguments, 'days', 7, 1, 30)),
+            'mercadolivre_list_notifications' => $this->mercadoLivreListNotifications($arguments),
+            'mercadolivre_get_notification' => $this->mercadoLivre()->getNotification($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'event_id')),
+            'mercadolivre_get_missed_feeds' => $this->mercadoLivre()->getMissedFeeds($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreOptionalTopic($arguments), $this->mercadoLivreBoundedInt($arguments, 'limit', 50, 1, 50), $this->mercadoLivreBoundedInt($arguments, 'offset', 0, 0, 100000)),
+            'mercadolivre_retry_notification' => $this->mercadoLivre()->retryNotification($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'event_id')),
+            'mercadolivre_reprocess_missed_feeds' => $this->mercadoLivre()->reprocessMissedFeeds($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreOptionalTopic($arguments)),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -1295,6 +1312,51 @@ final class McpBusinessTools
         }
 
         return $value;
+    }
+
+    private function mercadoLivreBoundedInt(array $arguments, string $field, int $default, int $min, int $max): int
+    {
+        $value = $arguments[$field] ?? $default;
+        if (!is_int($value) || $value < $min || $value > $max) {
+            throw new \InvalidArgumentException($field . ' must be ' . $min . ' to ' . $max);
+        }
+
+        return $value;
+    }
+
+    private function mercadoLivreOptionalTopic(array $arguments): ?string
+    {
+        $topic = $arguments['topic'] ?? null;
+        if ($topic === null) {
+            return null;
+        }
+        if (!is_string($topic) || preg_match('/^[A-Za-z0-9_-]{3,40}$/', trim($topic)) !== 1) {
+            throw new \InvalidArgumentException('topic is invalid');
+        }
+
+        return trim($topic);
+    }
+
+    private function mercadoLivreListNotifications(array $arguments): array
+    {
+        $status = $arguments['status'] ?? null;
+        if ($status !== null && (!is_string($status) || !in_array($status, ['queued', 'processing', 'processed', 'error', 'pending'], true))) {
+            throw new \InvalidArgumentException('status must be queued, processing, processed, error or pending');
+        }
+        $attention = $arguments['attention_only'] ?? false;
+        if (!is_bool($attention)) {
+            throw new \InvalidArgumentException('attention_only must be a boolean');
+        }
+
+        return $this->mercadoLivre()->listNotifications(
+            $this->mercadoLivreCompanyId($arguments),
+            $this->mercadoLivreOptionalTopic($arguments),
+            $status,
+            $attention,
+            $this->mercadoLivreOptionalDate($arguments, 'since'),
+            $this->mercadoLivreBoundedInt($arguments, 'limit', 30, 1, 100),
+            $this->mercadoLivreBoundedInt($arguments, 'offset', 0, 0, 100000)
+        );
     }
 
     private function mercadoLivreGetListingsBatch(array $arguments): array
