@@ -27,6 +27,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
         'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
         'mercadolivre_add_pack_note', 'mercadolivre_get_shipment_label', 'mercadolivre_send_order_feedback', 'mercadolivre_reply_order_feedback',
+        'mercadolivre_add_listing_picture', 'mercadolivre_remove_listing_picture', 'mercadolivre_reorder_listing_pictures', 'mercadolivre_add_listing_variation', 'mercadolivre_update_listing_variation', 'mercadolivre_remove_listing_variation', 'mercadolivre_set_listing_attributes', 'mercadolivre_change_listing_type',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -346,6 +347,76 @@ final class McpMercadoLivreToolsTest extends TestCase
             self::assertArrayHasKey('error', $this->call($readOnly, $write, ['company_id' => 7, 'question_id' => '1', 'buyer_id' => '5', 'pack_id' => '1', 'text' => 'x']));
         }
         self::assertCount($calls, $provider->calls);
+    }
+
+    public function testListingToolsRouteToTheProviderValidateArgumentsAndRequireConfirmation(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+        $last = static fn (): array => $provider->calls[array_key_last($provider->calls)];
+
+        $reads = ['mercadolivre_get_listings_batch', 'mercadolivre_get_listing_variations', 'mercadolivre_get_listing_pictures', 'mercadolivre_get_listing_attributes', 'mercadolivre_get_listing_quality', 'mercadolivre_get_listing_infractions', 'mercadolivre_get_listing_moderation', 'mercadolivre_get_listing_types', 'mercadolivre_get_listing_visits'];
+        $writes = ['mercadolivre_add_listing_picture', 'mercadolivre_remove_listing_picture', 'mercadolivre_reorder_listing_pictures', 'mercadolivre_add_listing_variation', 'mercadolivre_update_listing_variation', 'mercadolivre_remove_listing_variation', 'mercadolivre_set_listing_attributes', 'mercadolivre_change_listing_type'];
+        foreach ($reads as $read) {
+            self::assertNotContains($read, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertFalse($tools[$read]['inputSchema']['additionalProperties'], $read);
+        }
+        foreach ($writes as $write) {
+            self::assertContains($write, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertFalse($tools[$write]['inputSchema']['additionalProperties'], $write);
+        }
+        self::assertTrue($tools['mercadolivre_change_listing_type']['inputSchema']['properties']['confirm']['const']);
+        self::assertSame(20, $tools['mercadolivre_get_listings_batch']['inputSchema']['properties']['item_ids']['maxItems']);
+
+        $this->assertOk($this->call($service, 'mercadolivre_get_listings_batch', ['company_id' => 7, 'item_ids' => ['MLB1234567890', 'MLB1234567891'], 'include' => ['quality', 'visits']]));
+        self::assertSame(['getListingsBatch', [7, ['MLB1234567890', 'MLB1234567891'], ['quality', 'visits']]], $last());
+        foreach (['getListingVariations' => 'variations', 'getListingPictures' => 'pictures', 'getListingAttributes' => 'attributes', 'getListingQuality' => 'quality', 'getListingModeration' => 'moderation', 'getListingTypes' => 'types'] as $method => $suffix) {
+            $this->assertOk($this->call($service, 'mercadolivre_get_listing_' . $suffix, ['company_id' => 7, 'item_id' => 'MLB1234567890']));
+            self::assertSame([$method, [7, 'MLB1234567890']], $last());
+        }
+        $this->assertOk($this->call($service, 'mercadolivre_get_listing_infractions', ['company_id' => 7]));
+        self::assertSame(['getListingInfractions', [7, null, null, null, 20, 0]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_get_listing_infractions', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'since' => '2026-01-01', 'limit' => 5]));
+        self::assertSame(['getListingInfractions', [7, 'MLB1234567890', '2026-01-01', null, 5, 0]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_get_listing_visits', ['company_id' => 7, 'item_id' => 'MLB1234567890']));
+        self::assertSame(['getListingVisits', [7, 'MLB1234567890', 30, null]], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_get_listing_visits', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'last' => 151]), 'last');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_listing_infractions', ['company_id' => 7, 'since' => '01/01/2026']), 'since');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_listings_batch', ['company_id' => 7, 'item_ids' => []]), 'item_ids');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_listings_batch', ['company_id' => 7, 'item_ids' => ['MLB1234567890'], 'include' => ['x']]), 'include');
+
+        $this->assertOk($this->call($service, 'mercadolivre_add_listing_picture', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'source' => ' https://cdn.example.com/a.jpg ']));
+        self::assertSame(['addListingPicture', [7, 'MLB1234567890', 'https://cdn.example.com/a.jpg', null]], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_add_listing_picture', ['company_id' => 7, 'item_id' => 'MLB1234567890']), 'only one');
+        $this->assertToolError($this->call($service, 'mercadolivre_add_listing_picture', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'source' => 'https://x/a.jpg', 'picture_id' => 'PIC-0001']), 'only one');
+        $this->assertOk($this->call($service, 'mercadolivre_remove_listing_picture', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'picture_id' => 'PIC-0001']));
+        self::assertSame(['removeListingPicture', [7, 'MLB1234567890', 'PIC-0001']], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_reorder_listing_pictures', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'picture_ids' => ['PIC-0002', 'PIC-0001']]));
+        self::assertSame(['reorderListingPictures', [7, 'MLB1234567890', ['PIC-0002', 'PIC-0001']]], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_reorder_listing_pictures', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'picture_ids' => []]), 'picture_ids');
+
+        $variation = ['attribute_combinations' => [['id' => 'COLOR', 'value_id' => '52999']], 'price' => 60.5, 'available_quantity' => 4, 'picture_ids' => ['PIC-0001']];
+        $this->assertOk($this->call($service, 'mercadolivre_add_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890'] + $variation));
+        self::assertSame(['addListingVariation', [7, 'MLB1234567890', $variation]], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_add_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'price' => 0] + $variation), 'price');
+        $this->assertToolError($this->call($service, 'mercadolivre_add_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'price' => 10]), 'attribute_combinations');
+        $this->assertOk($this->call($service, 'mercadolivre_update_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'variation_id' => '111', 'price' => 55, 'confirm' => true]));
+        self::assertSame(['updateListingVariation', [7, 'MLB1234567890', '111', ['price' => 55], true]], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_update_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'variation_id' => '111']), 'send price');
+        $this->assertToolError($this->call($service, 'mercadolivre_update_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'variation_id' => '111', 'available_quantity' => -1]), 'available_quantity');
+        $this->assertOk($this->call($service, 'mercadolivre_remove_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'variation_id' => '111']));
+        self::assertSame(['removeListingVariation', [7, 'MLB1234567890', '111', false]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_remove_listing_variation', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'variation_id' => '111', 'confirm' => true]));
+        self::assertSame(['removeListingVariation', [7, 'MLB1234567890', '111', true]], $last());
+        $this->assertOk($this->call($service, 'mercadolivre_set_listing_attributes', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'attributes' => [['id' => 'MODEL', 'value_name' => 'Z10']]]));
+        self::assertSame(['setListingAttributes', [7, 'MLB1234567890', [['id' => 'MODEL', 'value_name' => 'Z10']], false]], $last());
+        $this->assertToolError($this->call($service, 'mercadolivre_set_listing_attributes', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'attributes' => [['id' => 'model']]]), 'capital');
+        $count = count($provider->calls);
+        $this->assertToolError($this->call($service, 'mercadolivre_change_listing_type', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'listing_type_id' => 'gold_pro']), 'confirm');
+        self::assertCount($count, $provider->calls);
+        $this->assertOk($this->call($service, 'mercadolivre_change_listing_type', ['company_id' => 7, 'item_id' => 'MLB1234567890', 'listing_type_id' => 'gold_pro', 'confirm' => true]));
+        self::assertSame(['changeListingType', [7, 'MLB1234567890', 'gold_pro', true]], $last());
     }
 
     public function testSalesToolsRouteToTheProviderRequireConfirmationAndValidateArguments(): void
@@ -916,6 +987,23 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function listBillingPeriods(int $companyId, int $limit = 12, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getBillingPayments(int $companyId, string $periodKey, int $limit = 50, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getBillingPaymentCharges(int $companyId, string $paymentId, int $limit = 100, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingsBatch(int $companyId, array $itemIds, array $include = []): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingVariations(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingPictures(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingAttributes(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingQuality(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingInfractions(int $companyId, ?string $itemId = null, ?string $since = null, ?string $until = null, int $limit = 20, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingModeration(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingTypes(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getListingVisits(int $companyId, string $itemId, int $last = 30, ?string $ending = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function addListingPicture(int $companyId, string $itemId, ?string $source = null, ?string $pictureId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function removeListingPicture(int $companyId, string $itemId, string $pictureId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function reorderListingPictures(int $companyId, string $itemId, array $pictureIds): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function addListingVariation(int $companyId, string $itemId, array $variation): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function updateListingVariation(int $companyId, string $itemId, string $variationId, array $changes, bool $confirm = false): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function removeListingVariation(int $companyId, string $itemId, string $variationId, bool $confirm = false): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function setListingAttributes(int $companyId, string $itemId, array $attributes, bool $confirm = false): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function changeListingType(int $companyId, string $itemId, string $listingTypeId, bool $confirm = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getClaim(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getClaimMessages(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
