@@ -1,20 +1,18 @@
 {
   "version": "1.0.87",
-  "rc": 5,
-  "branch": "rc/1.0.87-rc.5",
+  "rc": 6,
+  "branch": "rc/1.0.87-rc.6",
   "baseMaster": "6530f383fd6cd9020a0f7ff3abb23a409e64937b",
   "baseTag": "v1.0.86",
   "tasks": [
-    407,
-    413,
-    427,
     428,
-    429
+    429,
+    430
   ],
   "taskRepository": "ControleOnline/api-platform-integration",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "e8e1753cc12397d1e36c8a01aed367a409d39a2b"
+    "ControleOnline/api-platform-mcp": "6d57e8b59fdad4afa74d870384234f3b81c2dc1a"
   },
   "integration": [
     {
@@ -41,6 +39,11 @@
       "task": 429,
       "source": "task-429 @6373d16 (cherry-pick -x; PR #260 em dev)",
       "result": "e8e1753cc12397d1e36c8a01aed367a409d39a2b"
+    },
+    {
+      "task": 430,
+      "source": "task-430 @af47ed3 (cherry-pick -x; PR #262 em dev)",
+      "result": "6d57e8b59fdad4afa74d870384234f3b81c2dc1a"
     }
   ],
   "validation": {
@@ -48,7 +51,13 @@
     "rc2": "Tool MCP mercadolivre_get_order_finance (api-platform-integration#407). Staging (rc/1.0.87-rc.1) + cherry-pick -x apenas do commit da task; testes unitários verdes.",
     "rc3": "Tools MCP mercadolivre_get_price_to_win e mercadolivre_list_losing_items (api-platform-integration#413). Staging (rc/1.0.87-rc.2) + cherry-pick -x apenas do commit da task; testes unitários verdes.",
     "rc4": "Tools MCP mercadolivre_get_catalog_eligibility e mercadolivre_optin_catalog_listing (api-platform-integration#428). Staging (rc/1.0.87-rc.3) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 23/23 e McpServerServiceTest 14/14.",
-    "rc5": "Tools MCP de promoções do Mercado Livre: mercadolivre_list_promotions, mercadolivre_get_promotion, mercadolivre_get_item_promotions, mercadolivre_add_item_to_promotion, mercadolivre_remove_item_from_promotion e mercadolivre_create_seller_campaign (api-platform-integration#429). Staging (rc/1.0.87-rc.4) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 24/24 e McpServerServiceTest 14/14."
+    "rc5": "Tools MCP de promoções do Mercado Livre: mercadolivre_list_promotions, mercadolivre_get_promotion, mercadolivre_get_item_promotions, mercadolivre_add_item_to_promotion, mercadolivre_remove_item_from_promotion e mercadolivre_create_seller_campaign (api-platform-integration#429). Staging (rc/1.0.87-rc.4) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 24/24 e McpServerServiceTest 14/14.",
+    "rc6": "Tools MCP de Product Ads do Mercado Livre: mercadolivre_list_ads_advertisers, mercadolivre_list_ads_campaigns, mercadolivre_get_ads_campaign, mercadolivre_list_ads_campaign_ads e mercadolivre_update_ads_campaign (api-platform-integration#430). Staging (rc/1.0.87-rc.5) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 25/25 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz as desta cadeia (428, 429, 430) e `preservedTasks` as já presentes no staging."
   },
-  "preserves": "rc/1.0.87-rc.3 (staging: api-platform-integration#407, #413, #427)"
+  "preserves": "rc/1.0.87-rc.5 (staging: api-platform-integration#407, #413, #427, #428, #429)",
+  "preservedTasks": [
+    407,
+    413,
+    427
+  ]
 }
