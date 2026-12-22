@@ -24,6 +24,7 @@ final class McpBusinessTools
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
         'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
         'mercadolivre_add_pack_note', 'mercadolivre_get_shipment_label', 'mercadolivre_send_order_feedback', 'mercadolivre_reply_order_feedback',
+        'mercadolivre_add_listing_picture', 'mercadolivre_remove_listing_picture', 'mercadolivre_reorder_listing_pictures', 'mercadolivre_add_listing_variation', 'mercadolivre_update_listing_variation', 'mercadolivre_remove_listing_variation', 'mercadolivre_set_listing_attributes', 'mercadolivre_change_listing_type',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -138,6 +139,15 @@ final class McpBusinessTools
             ['mercadolivre_list_billing_periods', 'Lists the monthly billing periods of Mercado Livre (amount, status, dates), newest first (GET /billing/integration/monthly/periods?group=ML&document_type=BILL). Mercado Livre limits this to about 5 calls per minute. Read-only.', $company + ['limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 24, 'default' => 12], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 1000]], ['company_id']],
             ['mercadolivre_get_billing_payments', 'Payments and releases applied in a billing period (payment id, date, type, method, status, amount, amount in this period, remaining). Use the period key of mercadolivre_list_billing_periods. Source: GET /billing/integration/periods/key/{key}/group/ML/payment/details. Read-only.', $company + ['period_key' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', 'description' => 'Period key (AAAA-MM-DD) from mercadolivre_list_billing_periods.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 10000]], ['company_id', 'period_key']],
             ['mercadolivre_get_billing_payment_charges', 'Charges and taxes that a billing payment settled (reconciliation): detail id, description, date and the amount applied, with the associated total. Source: GET /billing/integration/payment/{payment_id}/charges. Read-only.', $company + ['payment_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{1,40}$', 'description' => 'payment_id from mercadolivre_get_billing_payments.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'default' => 100], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 10000]], ['company_id', 'payment_id']],
+            ['mercadolivre_get_listings_batch', 'Reads 1 to 20 listings of the seller in one call (GET /items?ids=): status, sub_status, tags, price, stock, sold, listing type, health and counts of pictures, variations and attributes. include=quality adds the quality score and level and include=visits the lifetime visits of each. Other sellers\' listings come back in not_found. Read-only.', $company + ['item_ids' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 20, 'items' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$']], 'include' => ['type' => 'array', 'maxItems' => 2, 'items' => ['type' => 'string', 'enum' => ['quality', 'visits']]]], ['company_id', 'item_ids']],
+            ['mercadolivre_get_listing_variations', 'Variations of a listing: id, price, stock, sold, SKU, attribute combinations (e.g. color/size) and picture ids, with the attributes the listing varies by and the stock/sold totals. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_listing_pictures', 'Pictures of a listing in order (id, url, size), the category limit (max_pictures_per_item) and which variations use each picture. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_listing_attributes', 'Attributes of a listing and the required attributes of its category that are still empty (missing_required; conditionally required ones apart). Variation attributes of listings with variations are not counted as missing. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_listing_quality', 'Quality of a listing (GET /item/{id}/performance, which replaces the discontinued /health): score, level, buckets (pictures, title, technical specs, offer...) and the pending actions with the rule, progress and what to do. available=false when Mercado Livre has no calculation yet. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_listing_infractions', 'Infractions history of the seller (GET /moderations/infractions/{user_id}), optionally of one listing and period: date, element, subgroup (PQT picture quality, DESC unusual price, DOMAIN category, DUPLIS duplicates, LINKS contact data...), reason and remedy in Portuguese. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'since' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$'], 'until' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 20], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 10000]], ['company_id']],
+            ['mercadolivre_get_listing_moderation', 'Active moderation of a listing (GET /moderations/last_moderation/{id}-ITM): filter name, reason, remedy (what to fix) and the evidence (picture id, category), with the listing status and sub_status. moderated=false when none. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_listing_types', 'Current listing type of a listing and the types Mercado Livre allows now: available, upgrades and downgrades. Use it before mercadolivre_change_listing_type. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.']], ['company_id', 'item_id']],
+            ['mercadolivre_get_listing_visits', 'Visits of a listing per day in a window (last 1 to 150 days, optionally ending at a date) plus the lifetime total. Read-only.', $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'last' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 150, 'default' => 30], 'ending' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$']], ['company_id', 'item_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -290,6 +300,30 @@ final class McpBusinessTools
             $definitions[] = ['name' => 'mercadolivre_reply_order_feedback',
                 'description' => 'Replies publicly (up to 160 characters) to the feedback the buyer left on an order (POST /feedback/{id}/reply); needs a buyer feedback without reply. Reads the feedback before and after and answers before/after (also logged). Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + ['order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Mercado Livre order id (from mercadolivre_search_orders).'], 'reply' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_FEEDBACK_MAX_LENGTH]], 'required' => ['company_id', 'order_id', 'reply'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_add_listing_picture',
+                'description' => 'Adds a picture to a listing from a public URL (source) or an already uploaded picture id (picture_id), only one of them (POST /items/{id}/pictures). Respects the category picture limit and refuses closed listings. Reads the listing before and after and answers before/after (also logged without the URL). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'source' => ['type' => 'string', 'minLength' => 8, 'maxLength' => 1000, 'description' => 'Public http(s) URL of the image (a new image needs a new file name).'], 'picture_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{5,80}$', 'description' => 'Picture id (from mercadolivre_get_listing_pictures).']], 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_remove_listing_picture',
+                'description' => 'Removes one picture of a listing (PUT /items/{id} with the remaining pictures). Never removes the last picture nor a picture used by a variation (change the variation pictures first). Reads before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'picture_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{5,80}$', 'description' => 'Picture id (from mercadolivre_get_listing_pictures).']], 'required' => ['company_id', 'item_id', 'picture_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_reorder_listing_pictures',
+                'description' => 'Reorders the pictures of a listing; the first one is the cover. picture_ids must be exactly the current pictures (no more, no less). Reads before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'picture_ids' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 30, 'items' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{5,80}$'], 'description' => 'All current picture ids in the new order.']], 'required' => ['company_id', 'item_id', 'picture_ids'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_add_listing_variation',
+                'description' => 'Adds a variation to a listing that already has variations (POST /items/{id}/variations): attribute_combinations with the same attributes as the others and a value that does not repeat, price, available_quantity, picture_ids and optional seller_custom_field (SKU). Refused for a listing without variations or closed. Reads before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'attribute_combinations' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 6, 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'pattern' => '^[A-Z0-9_]{2,60}$'], 'value_id' => ['type' => 'string', 'pattern' => '^[0-9]{1,20}$'], 'value_name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255]], 'required' => ['id'], 'additionalProperties' => false], 'description' => 'Same attributes as the other variations, with a value that does not repeat.'], 'price' => ['type' => 'number', 'exclusiveMinimum' => 0], 'available_quantity' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 999999], 'picture_ids' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 30, 'items' => ['type' => 'string', 'minLength' => 5, 'maxLength' => 1000], 'description' => 'Picture ids of the listing (or public URLs of new pictures).'], 'seller_custom_field' => ['type' => 'string', 'maxLength' => 100]], 'required' => ['company_id', 'item_id', 'attribute_combinations', 'price', 'available_quantity', 'picture_ids'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_update_listing_variation',
+                'description' => 'Changes price, available_quantity, picture_ids and/or seller_custom_field of ONE variation; the other variations are kept (every variation id is always sent, Mercado Livre deletes the ones left out). A price change above 50% needs confirm=true. Reads before and after and answers before/after (also logged). For the whole listing price prefer the price automation tools. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'variation_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Variation id (from mercadolivre_get_listing_variations).'], 'price' => ['type' => 'number', 'exclusiveMinimum' => 0], 'available_quantity' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 999999], 'picture_ids' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 30, 'items' => ['type' => 'string', 'minLength' => 5, 'maxLength' => 1000], 'description' => 'Picture ids of the listing (or public URLs of new pictures).'], 'seller_custom_field' => ['type' => 'string', 'maxLength' => 100], 'confirm' => ['type' => 'boolean', 'default' => false, 'description' => 'Must be true to confirm the sensitive case described.']], 'required' => ['company_id', 'item_id', 'variation_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_remove_listing_variation',
+                'description' => 'Removes one variation (DELETE /items/{id}/variations/{vid}). Never removes the last variation (use mercadolivre_update_item_status to close). A variation with stock or sales needs confirm=true. Reads before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'variation_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Variation id (from mercadolivre_get_listing_variations).'], 'confirm' => ['type' => 'boolean', 'default' => false, 'description' => 'Must be true to confirm the sensitive case described.']], 'required' => ['company_id', 'item_id', 'variation_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_set_listing_attributes',
+                'description' => 'Sets attributes of a listing (PUT /items/{id} with only the attributes sent): 1 to 30 of {id, value_id or value_name}. Clearing an attribute (value null) needs confirm=true. Answers before/after of those attributes (also logged). Read mercadolivre_get_listing_attributes first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'attributes' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 30, 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string', 'pattern' => '^[A-Z0-9_]{2,60}$'], 'value_id' => ['type' => ['string', 'null'], 'pattern' => '^[0-9-]{1,20}$'], 'value_name' => ['type' => ['string', 'null'], 'maxLength' => 255]], 'required' => ['id'], 'additionalProperties' => false]], 'confirm' => ['type' => 'boolean', 'default' => false, 'description' => 'Must be true to confirm the sensitive case described.']], 'required' => ['company_id', 'item_id', 'attributes'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_change_listing_type',
+                'description' => 'Changes the listing type (POST /items/{id}/listing_type), only to a type Mercado Livre allows now (see mercadolivre_get_listing_types). It changes fees and exposure, so confirm=true is required. Reads before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{6,20}$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'listing_type_id' => ['type' => 'string', 'pattern' => '^[a-z_]{3,30}$', 'description' => 'e.g. gold_special, gold_pro.'], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: fees and exposure change.']], 'required' => ['company_id', 'item_id', 'listing_type_id', 'confirm'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -513,6 +547,23 @@ final class McpBusinessTools
             'mercadolivre_list_billing_periods' => $this->mercadoLivreListBillingPeriods($arguments),
             'mercadolivre_get_billing_payments' => $this->mercadoLivreGetBillingPayments($arguments),
             'mercadolivre_get_billing_payment_charges' => $this->mercadoLivreGetBillingPaymentCharges($arguments),
+            'mercadolivre_get_listings_batch' => $this->mercadoLivreGetListingsBatch($arguments),
+            'mercadolivre_get_listing_variations' => $this->mercadoLivre()->getListingVariations($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments)),
+            'mercadolivre_get_listing_pictures' => $this->mercadoLivre()->getListingPictures($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments)),
+            'mercadolivre_get_listing_attributes' => $this->mercadoLivre()->getListingAttributes($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments)),
+            'mercadolivre_get_listing_quality' => $this->mercadoLivre()->getListingQuality($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments)),
+            'mercadolivre_get_listing_infractions' => $this->mercadoLivreGetListingInfractions($arguments),
+            'mercadolivre_get_listing_moderation' => $this->mercadoLivre()->getListingModeration($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments)),
+            'mercadolivre_get_listing_types' => $this->mercadoLivre()->getListingTypes($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments)),
+            'mercadolivre_get_listing_visits' => $this->mercadoLivreGetListingVisits($arguments),
+            'mercadolivre_add_listing_picture' => $this->mercadoLivreAddListingPicture($arguments),
+            'mercadolivre_remove_listing_picture' => $this->mercadoLivre()->removeListingPicture($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $this->mercadoLivrePictureId($arguments['picture_id'] ?? null)),
+            'mercadolivre_reorder_listing_pictures' => $this->mercadoLivreReorderListingPictures($arguments),
+            'mercadolivre_add_listing_variation' => $this->mercadoLivreAddListingVariation($arguments),
+            'mercadolivre_update_listing_variation' => $this->mercadoLivreUpdateListingVariation($arguments),
+            'mercadolivre_remove_listing_variation' => $this->mercadoLivre()->removeListingVariation($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $this->mercadoLivreNumericId($arguments, 'variation_id'), $this->mercadoLivreOptionalConfirm($arguments)),
+            'mercadolivre_set_listing_attributes' => $this->mercadoLivreSetListingAttributes($arguments),
+            'mercadolivre_change_listing_type' => $this->mercadoLivreChangeListingType($arguments),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -1212,6 +1263,174 @@ final class McpBusinessTools
         [$limit, $offset] = $this->mercadoLivrePaging($arguments, 100, 9999);
 
         return $this->mercadoLivre()->getPackMessages($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id'), $limit, $offset);
+    }
+
+    private function mercadoLivrePictureId(mixed $value): string
+    {
+        if (!is_string($value) || preg_match('/^[A-Za-z0-9_-]{5,80}$/', trim($value)) !== 1) {
+            throw new \InvalidArgumentException('picture_id is invalid');
+        }
+
+        return trim($value);
+    }
+
+    private function mercadoLivreOptionalConfirm(array $arguments): bool
+    {
+        $confirm = $arguments['confirm'] ?? false;
+        if (!is_bool($confirm)) {
+            throw new \InvalidArgumentException('confirm must be a boolean');
+        }
+
+        return $confirm;
+    }
+
+    private function mercadoLivreOptionalDate(array $arguments, string $field): ?string
+    {
+        $value = $arguments[$field] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            throw new \InvalidArgumentException($field . ' must be YYYY-MM-DD');
+        }
+
+        return $value;
+    }
+
+    private function mercadoLivreGetListingsBatch(array $arguments): array
+    {
+        $ids = $arguments['item_ids'] ?? null;
+        if (!is_array($ids) || !array_is_list($ids) || $ids === [] || count($ids) > 20) {
+            throw new \InvalidArgumentException('item_ids must have 1 to 20 item ids');
+        }
+        $ids = array_map(fn (mixed $id): string => $this->mercadoLivreId(is_string($id) ? trim($id) : '', 'item_ids'), $ids);
+        $include = $arguments['include'] ?? [];
+        if (!is_array($include) || !array_is_list($include) || array_diff($include, ['quality', 'visits']) !== []) {
+            throw new \InvalidArgumentException('include accepts quality and visits');
+        }
+
+        return $this->mercadoLivre()->getListingsBatch($this->mercadoLivreCompanyId($arguments), $ids, array_values(array_unique($include)));
+    }
+
+    private function mercadoLivreGetListingInfractions(array $arguments): array
+    {
+        $itemId = isset($arguments['item_id']) ? $this->mercadoLivreItemId($arguments) : null;
+        $limit = $arguments['limit'] ?? 20;
+        $offset = $arguments['offset'] ?? 0;
+        if (!is_int($limit) || $limit < 1 || $limit > 20 || !is_int($offset) || $offset < 0 || $offset > 10000) {
+            throw new \InvalidArgumentException('limit must be 1 to 20 and offset 0 to 10000');
+        }
+
+        return $this->mercadoLivre()->getListingInfractions($this->mercadoLivreCompanyId($arguments), $itemId, $this->mercadoLivreOptionalDate($arguments, 'since'), $this->mercadoLivreOptionalDate($arguments, 'until'), $limit, $offset);
+    }
+
+    private function mercadoLivreGetListingVisits(array $arguments): array
+    {
+        $last = $arguments['last'] ?? 30;
+        if (!is_int($last) || $last < 1 || $last > 150) {
+            throw new \InvalidArgumentException('last must be 1 to 150');
+        }
+
+        return $this->mercadoLivre()->getListingVisits($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $last, $this->mercadoLivreOptionalDate($arguments, 'ending'));
+    }
+
+    private function mercadoLivreAddListingPicture(array $arguments): array
+    {
+        $source = $arguments['source'] ?? null;
+        $pictureId = $arguments['picture_id'] ?? null;
+        if (($source === null) === ($pictureId === null)) {
+            throw new \InvalidArgumentException('send source or picture_id, only one of them');
+        }
+        if ($source !== null && (!is_string($source) || trim($source) === '' || strlen($source) > 1000)) {
+            throw new \InvalidArgumentException('source must be a public image URL');
+        }
+        $pictureId = $pictureId === null ? null : $this->mercadoLivrePictureId($pictureId);
+
+        return $this->mercadoLivre()->addListingPicture($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $source === null ? null : trim($source), $pictureId);
+    }
+
+    private function mercadoLivreReorderListingPictures(array $arguments): array
+    {
+        $ids = $arguments['picture_ids'] ?? null;
+        if (!is_array($ids) || !array_is_list($ids) || $ids === [] || count($ids) > 30) {
+            throw new \InvalidArgumentException('picture_ids must have 1 to 30 picture ids');
+        }
+
+        return $this->mercadoLivre()->reorderListingPictures($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), array_map(fn (mixed $id): string => $this->mercadoLivrePictureId($id), $ids));
+    }
+
+    /** @return array<string, mixed> */
+    private function mercadoLivreVariationFields(array $arguments, array $names): array
+    {
+        $fields = [];
+        foreach ($names as $name) {
+            if (!array_key_exists($name, $arguments)) {
+                continue;
+            }
+            $value = $arguments[$name];
+            $ok = match ($name) {
+                'price' => (is_int($value) || is_float($value)) && $value > 0,
+                'available_quantity' => is_int($value) && $value >= 0 && $value <= 999999,
+                'picture_ids' => is_array($value) && array_is_list($value) && $value !== [] && count($value) <= 30 && array_filter($value, static fn (mixed $v): bool => !is_string($v) || trim($v) === '' || strlen($v) > 1000) === [],
+                'seller_custom_field' => is_string($value) && mb_strlen(trim($value)) <= 100,
+                'attribute_combinations' => is_array($value) && array_is_list($value) && $value !== [] && count($value) <= 6,
+                default => false,
+            };
+            if (!$ok) {
+                throw new \InvalidArgumentException($name . ' is invalid');
+            }
+            $fields[$name] = $value;
+        }
+
+        return $fields;
+    }
+
+    private function mercadoLivreAddListingVariation(array $arguments): array
+    {
+        $fields = $this->mercadoLivreVariationFields($arguments, ['attribute_combinations', 'price', 'available_quantity', 'picture_ids', 'seller_custom_field']);
+        foreach (['attribute_combinations', 'price', 'available_quantity', 'picture_ids'] as $required) {
+            if (!isset($fields[$required])) {
+                throw new \InvalidArgumentException($required . ' is required');
+            }
+        }
+
+        return $this->mercadoLivre()->addListingVariation($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $fields);
+    }
+
+    private function mercadoLivreUpdateListingVariation(array $arguments): array
+    {
+        $fields = $this->mercadoLivreVariationFields($arguments, ['price', 'available_quantity', 'picture_ids', 'seller_custom_field']);
+        if ($fields === []) {
+            throw new \InvalidArgumentException('send price, available_quantity, picture_ids or seller_custom_field');
+        }
+
+        return $this->mercadoLivre()->updateListingVariation($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $this->mercadoLivreNumericId($arguments, 'variation_id'), $fields, $this->mercadoLivreOptionalConfirm($arguments));
+    }
+
+    private function mercadoLivreSetListingAttributes(array $arguments): array
+    {
+        $attributes = $arguments['attributes'] ?? null;
+        if (!is_array($attributes) || !array_is_list($attributes) || $attributes === [] || count($attributes) > 30) {
+            throw new \InvalidArgumentException('attributes must have 1 to 30 items');
+        }
+        foreach ($attributes as $attribute) {
+            if (!is_array($attribute) || !is_string($attribute['id'] ?? null) || preg_match('/^[A-Z0-9_]{2,60}$/', $attribute['id']) !== 1) {
+                throw new \InvalidArgumentException('each attribute needs an id in capital letters');
+            }
+        }
+
+        return $this->mercadoLivre()->setListingAttributes($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), $attributes, $this->mercadoLivreOptionalConfirm($arguments));
+    }
+
+    private function mercadoLivreChangeListingType(array $arguments): array
+    {
+        $type = $arguments['listing_type_id'] ?? null;
+        if (!is_string($type) || preg_match('/^[a-z_]{3,30}$/', trim($type)) !== 1) {
+            throw new \InvalidArgumentException('listing_type_id is invalid');
+        }
+        $confirm = $this->mercadoLivreConfirm($arguments);
+
+        return $this->mercadoLivre()->changeListingType($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments), trim($type), $confirm);
     }
 
     private function mercadoLivreConfirm(array $arguments): bool

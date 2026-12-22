@@ -255,4 +255,46 @@ interface McpMercadoLivreProviderInterface
      * raw file bytes; the clip enters Mercado Livre moderation (24-48h).
      */
     public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array;
+
+    /** Up to 20 listings in one call; $include: quality, visits (api-platform-integration#435). */
+    public function getListingsBatch(int $companyId, array $itemIds, array $include = []): array;
+
+    public function getListingVariations(int $companyId, string $itemId): array;
+
+    public function getListingPictures(int $companyId, string $itemId): array;
+
+    public function getListingAttributes(int $companyId, string $itemId): array;
+
+    /** GET /item/{id}/performance. */
+    public function getListingQuality(int $companyId, string $itemId): array;
+
+    public function getListingInfractions(int $companyId, ?string $itemId = null, ?string $since = null, ?string $until = null, int $limit = 20, int $offset = 0): array;
+
+    public function getListingModeration(int $companyId, string $itemId): array;
+
+    public function getListingTypes(int $companyId, string $itemId): array;
+
+    public function getListingVisits(int $companyId, string $itemId, int $last = 30, ?string $ending = null): array;
+
+    /** One of $source (public URL) or $pictureId; answers before/after. */
+    public function addListingPicture(int $companyId, string $itemId, ?string $source = null, ?string $pictureId = null): array;
+
+    /** Never the last picture nor one used by a variation. */
+    public function removeListingPicture(int $companyId, string $itemId, string $pictureId): array;
+
+    /** $pictureIds must be exactly the current pictures. */
+    public function reorderListingPictures(int $companyId, string $itemId, array $pictureIds): array;
+
+    public function addListingVariation(int $companyId, string $itemId, array $variation): array;
+
+    /** $changes: price, available_quantity, picture_ids, seller_custom_field; price jump above 50% needs $confirm. */
+    public function updateListingVariation(int $companyId, string $itemId, string $variationId, array $changes, bool $confirm = false): array;
+
+    /** Never the last variation; with stock or sales needs $confirm. */
+    public function removeListingVariation(int $companyId, string $itemId, string $variationId, bool $confirm = false): array;
+
+    public function setListingAttributes(int $companyId, string $itemId, array $attributes, bool $confirm = false): array;
+
+    /** Only to a type Mercado Livre allows; needs $confirm. */
+    public function changeListingType(int $companyId, string $itemId, string $listingTypeId, bool $confirm = false): array;
 }
