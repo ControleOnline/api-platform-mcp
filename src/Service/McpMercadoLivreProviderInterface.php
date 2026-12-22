@@ -210,6 +210,42 @@ interface McpMercadoLivreProviderInterface
     /** Return review (empty = OK; reason + message = failed); $confirm must be true. @param array<string, mixed> $review */
     public function reviewClaimReturn(int $companyId, string $claimId, array $review, bool $confirm): array;
 
+    /** Payments of an order (amounts, fees, method) with totals; no buyer or card data. */
+    public function getOrderPayments(int $companyId, string $orderId): array;
+
+    public function getOrderDiscounts(int $companyId, string $orderId): array;
+
+    public function getOrderShipments(int $companyId, string $orderId): array;
+
+    public function getOrderFeedback(int $companyId, string $orderId): array;
+
+    public function getPack(int $companyId, string $packId): array;
+
+    public function listPackNotes(int $companyId, string $packId): array;
+
+    /** Private note on a pack; answers before/after. */
+    public function addPackNote(int $companyId, string $packId, string $note): array;
+
+    /** Shipment of the seller (status, tracking, costs, destination city/state). */
+    public function getShipment(int $companyId, string $shipmentId): array;
+
+    /** Label (pdf|zpl2) of one shipment; ML marks it printed, so it answers before/after. */
+    public function getShipmentLabel(int $companyId, string $shipmentId, string $responseType = 'pdf'): array;
+
+    /** Shipments that still leave from the seller (label routine of the packing display). */
+    public function listPendingShipments(int $companyId, bool $refresh = false): array;
+
+    /** Seller feedback of a sale (once only); $confirm must be true. */
+    public function sendOrderFeedback(int $companyId, string $orderId, bool $fulfilled, string $rating, ?string $message, ?string $reason, ?bool $restockItem, bool $confirm): array;
+
+    public function replyOrderFeedback(int $companyId, string $orderId, string $reply): array;
+
+    public function listBillingPeriods(int $companyId, int $limit = 12, int $offset = 0): array;
+
+    public function getBillingPayments(int $companyId, string $periodKey, int $limit = 50, int $offset = 0): array;
+
+    public function getBillingPaymentCharges(int $companyId, string $paymentId, int $limit = 100, int $offset = 0): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 

@@ -434,6 +434,21 @@ final class McpServerServiceTest extends TestCase
             public function listUnreadMessages(int $companyId): array { return []; }
             public function getPackMessages(int $companyId, string $packId, int $limit = 50, int $offset = 0): array { return []; }
             public function sendPackMessage(int $companyId, string $packId, string $text): array { return []; }
+            public function getOrderPayments(int $companyId, string $orderId): array { return []; }
+            public function getOrderDiscounts(int $companyId, string $orderId): array { return []; }
+            public function getOrderShipments(int $companyId, string $orderId): array { return []; }
+            public function getOrderFeedback(int $companyId, string $orderId): array { return []; }
+            public function getPack(int $companyId, string $packId): array { return []; }
+            public function listPackNotes(int $companyId, string $packId): array { return []; }
+            public function addPackNote(int $companyId, string $packId, string $note): array { return []; }
+            public function getShipment(int $companyId, string $shipmentId): array { return []; }
+            public function getShipmentLabel(int $companyId, string $shipmentId, string $responseType = 'pdf'): array { return []; }
+            public function listPendingShipments(int $companyId, bool $refresh = false): array { return []; }
+            public function sendOrderFeedback(int $companyId, string $orderId, bool $fulfilled, string $rating, ?string $message, ?string $reason, ?bool $restockItem, bool $confirm): array { return []; }
+            public function replyOrderFeedback(int $companyId, string $orderId, string $reply): array { return []; }
+            public function listBillingPeriods(int $companyId, int $limit = 12, int $offset = 0): array { return []; }
+            public function getBillingPayments(int $companyId, string $periodKey, int $limit = 50, int $offset = 0): array { return []; }
+            public function getBillingPaymentCharges(int $companyId, string $paymentId, int $limit = 100, int $offset = 0): array { return []; }
             public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return []; }
             public function getClaim(int $companyId, string $claimId): array { return []; }
             public function getClaimMessages(int $companyId, string $claimId): array { return []; }
