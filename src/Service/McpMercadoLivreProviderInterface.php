@@ -147,6 +147,30 @@ interface McpMercadoLivreProviderInterface
     /** Manual run of the Full replenishment sync into the ERP; answers before/after and logs. */
     public function syncFullReplenishment(int $companyId, string $country = 'BR'): array;
 
+    /** Pre-sale questions received by the seller (api-platform-integration#432). Read-only; buyer contact data is not returned. */
+    public function listQuestions(int $companyId, ?string $status = null, ?string $itemId = null, ?string $fromUserId = null, int $limit = 50, int $offset = 0, string $sort = 'DESC'): array;
+
+    public function getQuestion(int $companyId, string $questionId): array;
+
+    /** Answers an UNANSWERED question (up to 2000 characters); validated, answers before/after and logs. */
+    public function answerQuestion(int $companyId, string $questionId, string $text): array;
+
+    public function listQuestionBlocklist(int $companyId, int $limit = 50, int $offset = 0): array;
+
+    /** Blocks a buyer from asking questions; validated, answers before/after and logs. */
+    public function blockQuestionBuyer(int $companyId, string $buyerId): array;
+
+    public function unblockQuestionBuyer(int $companyId, string $buyerId): array;
+
+    /** Post-sale conversations with unread buyer messages. Read-only. */
+    public function listUnreadMessages(int $companyId): array;
+
+    /** Post-sale messages of a pack/order, without marking them as read. Read-only. */
+    public function getPackMessages(int $companyId, string $packId, int $limit = 50, int $offset = 0): array;
+
+    /** Answers the buyer of a pack (350 characters); the seller never starts a conversation; answers before/after and logs. */
+    public function sendPackMessage(int $companyId, string $packId, string $text): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 
