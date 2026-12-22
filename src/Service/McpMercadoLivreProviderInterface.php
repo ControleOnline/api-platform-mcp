@@ -13,6 +13,8 @@ interface McpMercadoLivreProviderInterface
     public function getItemDescription(int $companyId, string $itemId): array;
     public function getCategory(int $companyId, string $categoryId): array;
     public function getOrder(int $companyId, string $orderId): array;
+    /** Financial result of an order: linked invoices, cost per product and profit (api-platform-integration#407). */
+    public function getOrderFinance(int $companyId, string $orderId): array;
     public function searchOrders(int $companyId, int $offset = 0, int $limit = 50, ?string $status = null): array;
     public function importOrders(int $companyId, int $limit = 20, ?string $status = null): array;
     public function importProducts(int $companyId, int $showcaseId, int $limit = 50): array;
