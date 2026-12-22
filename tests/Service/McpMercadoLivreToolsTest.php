@@ -25,6 +25,7 @@ final class McpMercadoLivreToolsTest extends TestCase
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
         'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
+        'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -342,6 +343,82 @@ final class McpMercadoLivreToolsTest extends TestCase
         foreach (['mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message'] as $write) {
             self::assertArrayNotHasKey($write, $names);
             self::assertArrayHasKey('error', $this->call($readOnly, $write, ['company_id' => 7, 'question_id' => '1', 'buyer_id' => '5', 'pack_id' => '1', 'text' => 'x']));
+        }
+        self::assertCount($calls, $provider->calls);
+    }
+
+    public function testClaimToolsRouteToTheProviderRequireConfirmationAndValidateArguments(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        $reads = ['mercadolivre_list_claims', 'mercadolivre_get_claim', 'mercadolivre_get_claim_messages', 'mercadolivre_get_claim_evidences', 'mercadolivre_get_claim_history', 'mercadolivre_get_claim_resolutions', 'mercadolivre_get_claim_return', 'mercadolivre_list_return_reasons'];
+        $writes = ['mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return'];
+        foreach ($reads as $read) {
+            self::assertNotContains($read, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertArrayHasKey($read, $tools);
+            self::assertFalse($tools[$read]['inputSchema']['additionalProperties'], $read);
+        }
+        foreach ($writes as $write) {
+            self::assertContains($write, McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+            self::assertFalse($tools[$write]['inputSchema']['additionalProperties'], $write);
+            self::assertContains('claim_id', $tools[$write]['inputSchema']['required'], $write);
+        }
+        foreach (['mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return'] as $irreversible) {
+            self::assertContains('confirm', $tools[$irreversible]['inputSchema']['required'], $irreversible);
+            self::assertTrue($tools[$irreversible]['inputSchema']['properties']['confirm']['const']);
+        }
+
+        $this->assertOk($this->call($service, 'mercadolivre_list_claims', ['company_id' => 7, 'status' => 'opened', 'stage' => 'claim', 'order_id' => '2000008026430162']));
+        self::assertSame(['listClaims', [7, 'opened', null, 'claim', '2000008026430162', null, 30, 0]], $provider->calls[0]);
+        foreach (array_slice($reads, 1) as $i => $read) {
+            $this->assertOk($this->call($service, $read, ['company_id' => 7, 'claim_id' => '5204934310']));
+            self::assertSame([7, '5204934310'], $provider->calls[$i + 1][1]);
+        }
+        $n = count($provider->calls);
+        $this->assertOk($this->call($service, 'mercadolivre_send_claim_message', ['company_id' => 7, 'claim_id' => '5204934310', 'receiver_role' => 'complainant', 'text' => '  Vamos resolver.  ']));
+        self::assertSame(['sendClaimMessage', [7, '5204934310', 'complainant', 'Vamos resolver.']], $provider->calls[$n]);
+        $this->assertOk($this->call($service, 'mercadolivre_open_claim_dispute', ['company_id' => 7, 'claim_id' => '5204934310']));
+        self::assertSame(['openClaimDispute', [7, '5204934310']], $provider->calls[$n + 1]);
+        $this->assertOk($this->call($service, 'mercadolivre_refund_claim', ['company_id' => 7, 'claim_id' => '5204934310', 'confirm' => true]));
+        self::assertSame(['refundClaim', [7, '5204934310', true]], $provider->calls[$n + 2]);
+        $this->assertOk($this->call($service, 'mercadolivre_partial_refund_claim', ['company_id' => 7, 'claim_id' => '5204934310', 'percentage' => 50, 'confirm' => true]));
+        self::assertSame(['partialRefundClaim', [7, '5204934310', 50.0, true]], $provider->calls[$n + 3]);
+        $this->assertOk($this->call($service, 'mercadolivre_allow_claim_return', ['company_id' => 7, 'claim_id' => '5204934310']));
+        self::assertSame(['allowClaimReturn', [7, '5204934310']], $provider->calls[$n + 4]);
+        $this->assertOk($this->call($service, 'mercadolivre_add_claim_shipping_evidence', ['company_id' => 7, 'claim_id' => '5204934310', 'shipping_method' => 'mail', 'shipping_company_name' => 'Correios', 'date_shipped' => '2026-12-18', 'tracking_number' => 'XX1', 'confirm' => true]));
+        self::assertSame(['addClaimShippingEvidence', [7, '5204934310', ['type' => 'shipping_evidence', 'attachments' => [], 'shipping_method' => 'mail', 'shipping_company_name' => 'Correios', 'date_shipped' => '2026-12-18', 'tracking_number' => 'XX1'], true]], $provider->calls[$n + 5]);
+        $this->assertOk($this->call($service, 'mercadolivre_review_claim_return', ['company_id' => 7, 'claim_id' => '5204934310', 'confirm' => true]));
+        self::assertSame(['reviewClaimReturn', [7, '5204934310', [], true]], $provider->calls[$n + 6]);
+        $this->assertOk($this->call($service, 'mercadolivre_review_claim_return', ['company_id' => 7, 'claim_id' => '5204934310', 'reason' => 'SRF3', 'message' => 'Faltam peças', 'confirm' => true]));
+        self::assertSame(['reviewClaimReturn', [7, '5204934310', ['reason' => 'SRF3', 'message' => 'Faltam peças', 'attachments' => []], true]], $provider->calls[$n + 7]);
+
+        $calls = count($provider->calls);
+        $this->assertToolError($this->call($service, 'mercadolivre_list_claims', ['company_id' => 7, 'status' => 'pending']), 'status');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_claims', ['company_id' => 7, 'order_id' => '1', 'pack_id' => '2']), 'order_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_list_claims', ['company_id' => 7, 'limit' => 101]), 'limit');
+        $this->assertToolError($this->call($service, 'mercadolivre_get_claim', ['company_id' => 7, 'claim_id' => '1;2']), 'claim_id');
+        $this->assertToolError($this->call($service, 'mercadolivre_send_claim_message', ['company_id' => 7, 'claim_id' => '1', 'receiver_role' => 'respondent', 'text' => 'x']), 'receiver_role');
+        $this->assertToolError($this->call($service, 'mercadolivre_send_claim_message', ['company_id' => 7, 'claim_id' => '1', 'receiver_role' => 'mediator', 'text' => str_repeat('a', 2001)]), 'text');
+        $this->assertToolError($this->call($service, 'mercadolivre_refund_claim', ['company_id' => 7, 'claim_id' => '1']), 'confirm');
+        $this->assertToolError($this->call($service, 'mercadolivre_refund_claim', ['company_id' => 7, 'claim_id' => '1', 'confirm' => 'true']), 'confirm');
+        $this->assertToolError($this->call($service, 'mercadolivre_partial_refund_claim', ['company_id' => 7, 'claim_id' => '1', 'percentage' => 100, 'confirm' => true]), 'percentage');
+        $this->assertToolError($this->call($service, 'mercadolivre_partial_refund_claim', ['company_id' => 7, 'claim_id' => '1', 'percentage' => 50]), 'confirm');
+        $this->assertToolError($this->call($service, 'mercadolivre_add_claim_shipping_evidence', ['company_id' => 7, 'claim_id' => '1', 'shipping_method' => 'pombo', 'confirm' => true]), 'shipping_method');
+        $this->assertToolError($this->call($service, 'mercadolivre_add_claim_shipping_evidence', ['company_id' => 7, 'claim_id' => '1', 'shipping_method' => 'mail', 'attachments' => ['../x'], 'confirm' => true]), 'attachments');
+        $this->assertToolError($this->call($service, 'mercadolivre_review_claim_return', ['company_id' => 7, 'claim_id' => '1', 'reason' => 'bad', 'message' => 'm', 'confirm' => true]), 'reason');
+        $this->assertToolError($this->call($service, 'mercadolivre_review_claim_return', ['company_id' => 7, 'claim_id' => '1']), 'confirm');
+        self::assertCount($calls, $provider->calls);
+
+        $readOnly = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+        $names = $this->toolsByName($readOnly);
+        foreach ($reads as $read) {
+            self::assertArrayHasKey($read, $names);
+        }
+        foreach ($writes as $write) {
+            self::assertArrayNotHasKey($write, $names);
+            self::assertArrayHasKey('error', $this->call($readOnly, $write, ['company_id' => 7, 'claim_id' => '1', 'receiver_role' => 'mediator', 'percentage' => 50, 'shipping_method' => 'mail', 'confirm' => true, 'text' => 'x']));
         }
         self::assertCount($calls, $provider->calls);
     }
@@ -737,6 +814,21 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function listUnreadMessages(int $companyId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPackMessages(int $companyId, string $packId, int $limit = 50, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function sendPackMessage(int $companyId, string $packId, string $text): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getClaim(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getClaimMessages(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getClaimEvidences(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getClaimHistory(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getClaimResolutions(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getClaimReturn(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function listReturnReasons(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function sendClaimMessage(int $companyId, string $claimId, string $receiverRole, string $text): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function openClaimDispute(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function refundClaim(int $companyId, string $claimId, bool $confirm): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function partialRefundClaim(int $companyId, string $claimId, float $percentage, bool $confirm): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function allowClaimReturn(int $companyId, string $claimId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function addClaimShippingEvidence(int $companyId, string $claimId, array $evidence, bool $confirm): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function reviewClaimReturn(int $companyId, string $claimId, array $review, bool $confirm): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array { return $this->record(__FUNCTION__, func_get_args()); }
