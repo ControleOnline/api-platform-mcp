@@ -22,6 +22,7 @@ final class McpBusinessTools
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
         'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
+        'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -41,6 +42,11 @@ final class McpBusinessTools
     public const MERCADOLIVRE_QUESTION_STATUSES = ['ANSWERED', 'BANNED', 'CLOSED_UNANSWERED', 'DELETED', 'DISABLED', 'UNANSWERED', 'UNDER_REVIEW'];
     public const MERCADOLIVRE_ANSWER_MAX_LENGTH = 2000;
     public const MERCADOLIVRE_MESSAGE_MAX_LENGTH = 350;
+    public const MERCADOLIVRE_CLAIM_STATUSES = ['opened', 'closed'];
+    public const MERCADOLIVRE_CLAIM_TYPES = ['mediations', 'return', 'returns', 'fulfillment', 'ml_case', 'cancel_sale', 'cancel_purchase', 'change', 'service'];
+    public const MERCADOLIVRE_CLAIM_STAGES = ['claim', 'dispute', 'recontact', 'stale', 'none'];
+    public const MERCADOLIVRE_CLAIM_MESSAGE_MAX_LENGTH = 2000;
+    public const MERCADOLIVRE_CLAIM_SHIPPING_METHODS = ['mail', 'entrusted', 'personal_delivery', 'email'];
     public const MERCADOLIVRE_FULL_BANDS = ['0-30', '31-60', '61-90', '91-180', '181-270', '271-365', '366+'];
     private const MERCADOLIVRE_PROMOTION_ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/';
     private const MERCADOLIVRE_ID_PATTERN = '/^[A-Z]{3}[0-9]{1,20}$/';
@@ -108,6 +114,14 @@ final class McpBusinessTools
             ['mercadolivre_list_question_blocklist', 'Lists the buyers blocked from asking questions (GET /users/{seller_id}/questions_blacklist). Read-only.', $company + ['limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 1000, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 99999, 'default' => 0]], ['company_id']],
             ['mercadolivre_list_unread_messages', 'Lists the post-sale conversations (pack_id) with unread buyer messages and the count of each (GET /messages/unread?role=seller&tag=post_sale). Read-only.', $company, ['company_id']],
             ['mercadolivre_get_pack_messages', 'Reads the post-sale messages of a pack (use the order id when the order has no pack): who wrote (buyer/seller), text, moderation, conversation status and the 350-character limit. Does NOT mark the messages as read (mark_as_read=false). Source: GET /messages/packs/{pack_id}/sellers/{seller_id}?tag=post_sale. Read it before mercadolivre_send_pack_message. Read-only.', $company + ['pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id', 'pack_id']],
+            ['mercadolivre_list_claims', 'Lists the claims (reclamações) of the seller as respondent, newest first, optionally by status (opened/closed), type, stage or order/pack. Each claim shows the reason group (PNR = product not received, PDD = different or defective, CS = cancelled purchase), the stage (claim = buyer x seller, dispute = ML mediation) and the seller available_actions with the mandatory ones and their due dates (summary.waiting_seller_action counts those with a mandatory action). Source: GET /post-purchase/v1/claims/search?players.role=respondent&players.user_id=. Buyer personal data is never returned. Read-only.', $company + ['status' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_CLAIM_STATUSES], 'type' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_CLAIM_TYPES], 'stage' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_CLAIM_STAGES], 'order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Exclusive with order_id.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 30], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9899, 'default' => 0]], ['company_id']],
+            ['mercadolivre_get_claim', 'Reads one claim: status, type, stage, reason, resolution, the detail (what is wrong, who must act, due date), the seller available_actions (what mercadolivre_* claim writes will accept) and whether it affects the seller reputation. Read it before any claim write. Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
+            ['mercadolivre_get_claim_messages', 'Reads the messages exchanged in a claim (sender/receiver role, text, moderation, attachment metadata). Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
+            ['mercadolivre_get_claim_evidences', 'Reads the shipping evidence already sent for a claim (receiver personal data is not returned) and whether the seller may still add one. Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
+            ['mercadolivre_get_claim_history', 'Reads who did what and when in a claim (actions-history) and its stage/status timeline. Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
+            ['mercadolivre_get_claim_resolutions', 'Reads what each side asked for (expected resolutions: refund, product, change_product, return_product, partial_refund and their status) and, when the seller may give one, the partial refund offers (percentages, amounts, recommendations and minimum restrictions). Read it before mercadolivre_partial_refund_claim. Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
+            ['mercadolivre_get_claim_return', 'Reads the return (devolução) linked to a claim: status, money status (retained/refunded/available), refund moment, shipments (status, tracking number, destination kind and city), items, the seller reviews and the return shipping cost; and whether the seller may review it (OK or failed). Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
+            ['mercadolivre_list_return_reasons', 'Lists the reasons (SRF2..SRF7) a seller may give for a failed return review; SRF2 and SRF4 need evidence. Source: GET /post-purchase/v1/returns/reasons?flow=seller_return_failed. Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -227,6 +241,27 @@ final class McpBusinessTools
             $definitions[] = ['name' => 'mercadolivre_send_pack_message',
                 'description' => 'Answers the buyer of a pack in the post-sale chat (POST /messages/packs/{pack_id}/sellers/{seller_id}?tag=post_sale, up to 350 characters, no line breaks). The seller never starts a conversation: it needs a buyer message first, and a blocked conversation is refused. Reads the conversation before and after and answers before/after (also logged). Read mercadolivre_get_pack_messages first. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + ['pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_MESSAGE_MAX_LENGTH]], 'required' => ['company_id', 'pack_id', 'text'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_send_claim_message',
+                'description' => 'Sends a message in a claim to the buyer (receiver_role=complainant, needs the send_message_to_complainant action, claim stage) or to the Mercado Livre mediator (receiver_role=mediator, send_message_to_mediator, dispute stage); 1 to 2000 characters, no attachments. Reads the claim and the messages before and after and answers before/after (also logged without tokens). Read mercadolivre_get_claim first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).'], 'receiver_role' => ['type' => 'string', 'enum' => ['complainant', 'mediator']], 'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_CLAIM_MESSAGE_MAX_LENGTH]], 'required' => ['company_id', 'claim_id', 'receiver_role', 'text'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_open_claim_dispute',
+                'description' => 'Asks Mercado Livre to mediate a claim (POST /post-purchase/v1/claims/{id}/actions/open-dispute); needs the open_dispute action. After it, messages go to the mediator. Answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], 'required' => ['company_id', 'claim_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_refund_claim',
+                'description' => 'Refunds the buyer in full (POST .../expected-resolutions/refund) and closes the claim in the buyer favour; needs the refund action. Cannot be undone: needs confirm=true. Answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).'], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: the action cannot be undone.']], 'required' => ['company_id', 'claim_id', 'confirm'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_partial_refund_claim',
+                'description' => 'Offers the buyer a partial refund (POST .../expected-resolutions/partial-refund); needs the allow_partial_refund action and a percentage among the offers of mercadolivre_get_claim_resolutions (never 100, never below the minimum restriction). If the buyer accepts, the claim closes. Needs confirm=true. Answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).'], 'percentage' => ['type' => 'number', 'exclusiveMinimum' => 0, 'exclusiveMaximum' => 100], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: the action cannot be undone.']], 'required' => ['company_id', 'claim_id', 'percentage', 'confirm'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_allow_claim_return',
+                'description' => 'Accepts the return of the product (POST .../expected-resolutions/allow-return): the buyer gets a return label and the refund follows the return shipping; needs the allow_return action. Answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], 'required' => ['company_id', 'claim_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_add_claim_shipping_evidence',
+                'description' => 'Sends proof that the seller shipped (type=shipping_evidence; shipping_method mail needs shipping_company_name + date_shipped; entrusted needs also destination_agency + receiver_name; personal_delivery; email needs receiver_email + date_shipped) or a shipping promise (type=handling_shipping_evidence + handling_date). Needs the add_shipping_evidence action, is refused during mediation and cannot be edited after it is sent: needs confirm=true. Attachments are names of files already uploaded to Mercado Livre. Receiver data is sent to Mercado Livre but never returned or logged. Answers before/after. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).'], 'type' => ['type' => 'string', 'enum' => ['shipping_evidence', 'handling_shipping_evidence'], 'default' => 'shipping_evidence'], 'shipping_method' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_CLAIM_SHIPPING_METHODS], 'shipping_company_name' => ['type' => 'string', 'maxLength' => 200], 'destination_agency' => ['type' => 'string', 'maxLength' => 200], 'date_shipped' => ['type' => 'string', 'description' => 'yyyy-MM-dd or yyyy-MM-dd\'T\'HH:mm:ss.SSS-0300'], 'date_delivered' => ['type' => 'string'], 'handling_date' => ['type' => 'string', 'description' => 'Shipping promise date (type=handling_shipping_evidence).'], 'tracking_number' => ['type' => 'string', 'maxLength' => 200], 'receiver_name' => ['type' => 'string', 'maxLength' => 200], 'receiver_id' => ['type' => 'string', 'maxLength' => 200], 'receiver_email' => ['type' => 'string', 'maxLength' => 200], 'attachments' => ['type' => 'array', 'maxItems' => 10, 'items' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_.-]{1,125}$']], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: the action cannot be undone.']], 'required' => ['company_id', 'claim_id', 'confirm'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_review_claim_return',
+                'description' => 'Reviews a return that arrived (POST /post-purchase/v1/returns/{return_id}/return-review). Without reason = OK (needs return_review_ok). With reason (from mercadolivre_list_return_reasons) + message = failed review (needs return_review_fail; SRF2 and SRF4 need attachments already uploaded to Mercado Livre; file upload is not offered here). Needs confirm=true. Answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).'], 'reason' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{1,3}$', 'description' => 'Omit for an OK review (product arrived as expected). Otherwise a reason id of mercadolivre_list_return_reasons.'], 'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_CLAIM_MESSAGE_MAX_LENGTH], 'attachments' => ['type' => 'array', 'maxItems' => 10, 'items' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_.-]{1,125}$']], 'order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Only for cart returns with several orders.'], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: the action cannot be undone.']], 'required' => ['company_id', 'claim_id', 'confirm'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -420,6 +455,21 @@ final class McpBusinessTools
             'mercadolivre_list_unread_messages' => $this->mercadoLivre()->listUnreadMessages($this->mercadoLivreCompanyId($arguments)),
             'mercadolivre_get_pack_messages' => $this->mercadoLivreGetPackMessages($arguments),
             'mercadolivre_send_pack_message' => $this->mercadoLivre()->sendPackMessage($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id'), $this->mercadoLivreText($arguments, self::MERCADOLIVRE_MESSAGE_MAX_LENGTH)),
+            'mercadolivre_list_claims' => $this->mercadoLivreListClaims($arguments),
+            'mercadolivre_get_claim' => $this->mercadoLivre()->getClaim($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_get_claim_messages' => $this->mercadoLivre()->getClaimMessages($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_get_claim_evidences' => $this->mercadoLivre()->getClaimEvidences($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_get_claim_history' => $this->mercadoLivre()->getClaimHistory($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_get_claim_resolutions' => $this->mercadoLivre()->getClaimResolutions($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_get_claim_return' => $this->mercadoLivre()->getClaimReturn($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_list_return_reasons' => $this->mercadoLivre()->listReturnReasons($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_send_claim_message' => $this->mercadoLivreSendClaimMessage($arguments),
+            'mercadolivre_open_claim_dispute' => $this->mercadoLivre()->openClaimDispute($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_refund_claim' => $this->mercadoLivre()->refundClaim($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id'), $this->mercadoLivreConfirm($arguments)),
+            'mercadolivre_partial_refund_claim' => $this->mercadoLivrePartialRefundClaim($arguments),
+            'mercadolivre_allow_claim_return' => $this->mercadoLivre()->allowClaimReturn($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
+            'mercadolivre_add_claim_shipping_evidence' => $this->mercadoLivreAddClaimShippingEvidence($arguments),
+            'mercadolivre_review_claim_return' => $this->mercadoLivreReviewClaimReturn($arguments),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -1119,6 +1169,114 @@ final class McpBusinessTools
         [$limit, $offset] = $this->mercadoLivrePaging($arguments, 100, 9999);
 
         return $this->mercadoLivre()->getPackMessages($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id'), $limit, $offset);
+    }
+
+    private function mercadoLivreConfirm(array $arguments): bool
+    {
+        if (($arguments['confirm'] ?? null) !== true) {
+            throw new \InvalidArgumentException('confirm must be true: the action cannot be undone');
+        }
+
+        return true;
+    }
+
+    /** @return list<string> */
+    private function mercadoLivreAttachmentNames(array $arguments): array
+    {
+        $names = $arguments['attachments'] ?? [];
+        if (!is_array($names) || count($names) > 10) {
+            throw new \InvalidArgumentException('attachments must list up to 10 file names');
+        }
+        foreach ($names as $name) {
+            if (!is_string($name) || preg_match('/^[A-Za-z0-9_.-]{1,125}$/', $name) !== 1) {
+                throw new \InvalidArgumentException('attachments must list file names (letters, numbers, dot, hyphen, underscore)');
+            }
+        }
+
+        return array_values($names);
+    }
+
+    private function mercadoLivreListClaims(array $arguments): array
+    {
+        $filters = [];
+        foreach (['status' => self::MERCADOLIVRE_CLAIM_STATUSES, 'type' => self::MERCADOLIVRE_CLAIM_TYPES, 'stage' => self::MERCADOLIVRE_CLAIM_STAGES] as $field => $allowed) {
+            $value = $arguments[$field] ?? null;
+            if ($value !== null && (!is_string($value) || !in_array($value, $allowed, true))) {
+                throw new \InvalidArgumentException($field . ' must be one of ' . implode(', ', $allowed));
+            }
+            $filters[$field] = $value;
+        }
+        foreach (['order_id', 'pack_id'] as $field) {
+            $filters[$field] = isset($arguments[$field]) ? $this->mercadoLivreNumericId($arguments, $field) : null;
+        }
+        if ($filters['order_id'] !== null && $filters['pack_id'] !== null) {
+            throw new \InvalidArgumentException('order_id and pack_id cannot be used together');
+        }
+        [$limit, $offset] = $this->mercadoLivrePaging($arguments + ['limit' => 30], 100, 9899);
+
+        return $this->mercadoLivre()->listClaims($this->mercadoLivreCompanyId($arguments), $filters['status'], $filters['type'], $filters['stage'], $filters['order_id'], $filters['pack_id'], $limit, $offset);
+    }
+
+    private function mercadoLivreSendClaimMessage(array $arguments): array
+    {
+        $role = $arguments['receiver_role'] ?? null;
+        if (!is_string($role) || !in_array($role, ['complainant', 'mediator'], true)) {
+            throw new \InvalidArgumentException('receiver_role must be complainant or mediator');
+        }
+
+        return $this->mercadoLivre()->sendClaimMessage($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id'), $role, $this->mercadoLivreText($arguments, self::MERCADOLIVRE_CLAIM_MESSAGE_MAX_LENGTH));
+    }
+
+    private function mercadoLivrePartialRefundClaim(array $arguments): array
+    {
+        $percentage = $arguments['percentage'] ?? null;
+        if ((!is_int($percentage) && !is_float($percentage)) || $percentage <= 0 || $percentage >= 100) {
+            throw new \InvalidArgumentException('percentage must be greater than 0 and less than 100');
+        }
+
+        return $this->mercadoLivre()->partialRefundClaim($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id'), (float) $percentage, $this->mercadoLivreConfirm($arguments));
+    }
+
+    private function mercadoLivreAddClaimShippingEvidence(array $arguments): array
+    {
+        $type = $arguments['type'] ?? 'shipping_evidence';
+        if (!is_string($type) || !in_array($type, ['shipping_evidence', 'handling_shipping_evidence'], true)) {
+            throw new \InvalidArgumentException('type must be shipping_evidence or handling_shipping_evidence');
+        }
+        $evidence = ['type' => $type, 'attachments' => $this->mercadoLivreAttachmentNames($arguments)];
+        if ($type === 'shipping_evidence') {
+            $method = $arguments['shipping_method'] ?? null;
+            if (!is_string($method) || !in_array($method, self::MERCADOLIVRE_CLAIM_SHIPPING_METHODS, true)) {
+                throw new \InvalidArgumentException('shipping_method must be one of ' . implode(', ', self::MERCADOLIVRE_CLAIM_SHIPPING_METHODS));
+            }
+            $evidence['shipping_method'] = $method;
+        }
+        foreach (['shipping_company_name', 'destination_agency', 'date_shipped', 'date_delivered', 'handling_date', 'tracking_number', 'receiver_name', 'receiver_id', 'receiver_email'] as $field) {
+            if (isset($arguments[$field])) {
+                if (!is_string($arguments[$field]) || mb_strlen($arguments[$field]) > 200) {
+                    throw new \InvalidArgumentException($field . ' must be a string up to 200 characters');
+                }
+                $evidence[$field] = trim($arguments[$field]);
+            }
+        }
+
+        return $this->mercadoLivre()->addClaimShippingEvidence($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id'), $evidence, $this->mercadoLivreConfirm($arguments));
+    }
+
+    private function mercadoLivreReviewClaimReturn(array $arguments): array
+    {
+        $review = [];
+        if (isset($arguments['reason'])) {
+            if (!is_string($arguments['reason']) || preg_match('/^[A-Z]{3}[0-9]{1,3}$/', $arguments['reason']) !== 1) {
+                throw new \InvalidArgumentException('reason must look like SRF2');
+            }
+            $review = ['reason' => $arguments['reason'], 'message' => $this->mercadoLivreText($arguments + ['text' => $arguments['message'] ?? null], self::MERCADOLIVRE_CLAIM_MESSAGE_MAX_LENGTH), 'attachments' => $this->mercadoLivreAttachmentNames($arguments)];
+            if (isset($arguments['order_id'])) {
+                $review['order_id'] = $this->mercadoLivreNumericId($arguments, 'order_id');
+            }
+        }
+
+        return $this->mercadoLivre()->reviewClaimReturn($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id'), $review, $this->mercadoLivreConfirm($arguments));
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array
