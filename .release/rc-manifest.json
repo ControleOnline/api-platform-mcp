@@ -1,27 +1,25 @@
 {
-  "version": "1.0.86",
+  "version": "1.0.87",
   "rc": 1,
-  "branch": "rc/1.0.86-rc.1",
-  "baseMaster": "044fffaea6f79ef1bff6a71ffac2fd119aeb0db3",
-  "baseTag": "v1.0.85",
+  "branch": "rc/1.0.87-rc.1",
+  "baseMaster": "6530f383fd6cd9020a0f7ff3abb23a409e64937b",
+  "baseTag": "v1.0.86",
   "tasks": [
-    518
+    427
   ],
-  "taskRepositories": {
-    "518": "ControleOnline/api-community"
-  },
+  "taskRepository": "ControleOnline/api-platform-integration",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "9184cde38d24aeeff5990dc6c4e5c1d2ef820bff"
+    "ControleOnline/api-platform-mcp": "a79745213d1a514b7d208f9c00fc2c98527b8f84"
   },
   "integration": [
     {
-      "task": 518,
-      "source": "task-206 @19de457 (b4c5cb2)",
-      "result": "9184cde38d24aeeff5990dc6c4e5c1d2ef820bff"
+      "task": 427,
+      "source": "task-427 @6157539 (cherry-pick -x; PR em dev)",
+      "result": "a79745213d1a514b7d208f9c00fc2c98527b8f84"
     }
   ],
   "validation": {
-    "rc1": "Single-task mcp RC on master v1.0.85: clean cherry-pick of b4c5cb2 (per-step latency log, api-community#518; QA and Security accepted). php -l clean; McpChatLatencyTest runs inside api-community (standalone module lacks Symfony deps)."
+    "rc1": "Preço mínimo/automação de preços do Mercado Livre (api-platform-integration#427, épico #415). Cherry-pick -x apenas do commit da task; testes unitários verdes (CI do PR em dev)."
   }
 }
