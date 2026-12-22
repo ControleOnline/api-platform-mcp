@@ -21,6 +21,7 @@ final class McpBusinessTools
         'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
         'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
+        'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -37,6 +38,9 @@ final class McpBusinessTools
         'tacos', 'impression_share', 'top_impression_share', 'lost_impression_share_by_budget', 'lost_impression_share_by_ad_rank', 'acos_benchmark',
     ];
     public const MERCADOLIVRE_FULL_URGENCIES = ['URGENT', 'THIS_WEEK', 'NEXT_WEEK', 'IN_TWO_WEEKS', 'NO_URGENCY'];
+    public const MERCADOLIVRE_QUESTION_STATUSES = ['ANSWERED', 'BANNED', 'CLOSED_UNANSWERED', 'DELETED', 'DISABLED', 'UNANSWERED', 'UNDER_REVIEW'];
+    public const MERCADOLIVRE_ANSWER_MAX_LENGTH = 2000;
+    public const MERCADOLIVRE_MESSAGE_MAX_LENGTH = 350;
     public const MERCADOLIVRE_FULL_BANDS = ['0-30', '31-60', '61-90', '91-180', '181-270', '271-365', '366+'];
     private const MERCADOLIVRE_PROMOTION_ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/';
     private const MERCADOLIVRE_ID_PATTERN = '/^[A-Z]{3}[0-9]{1,20}$/';
@@ -99,6 +103,11 @@ final class McpBusinessTools
             ['mercadolivre_get_full_replenishment', 'Mercado Livre Full replenishment planning: the suggested quantity, shipping urgency (URGENT, THIS_WEEK, NEXT_WEEK...), deadline and frequency, 30-day sales, days out of stock and whether the product is eligible to the AGING benefit (may cover storage charges of aged units). With user_product_id reads one product; without it, a page (20 max) of the seller\'s products by priority (GET /marketplace/fbm/...). Read-only.', $company + ['user_product_id' => ['type' => 'string', 'pattern' => '^(U|MLAU|MLBU|MLMU|MCOU|MLCU)[0-9]{1,10}$'], 'country' => ['type' => 'string', 'pattern' => '^[A-Z]{2}$', 'default' => 'BR'], 'shipping_urgency' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_FULL_URGENCIES]], 'product_tags' => ['type' => 'array', 'maxItems' => 1, 'items' => ['type' => 'string', 'enum' => ['STAR_PRODUCTS']]], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 20], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id']],
             ['mercadolivre_get_full_report', 'Full report of a page (20 max) of products: planning (suggestion, urgency, AGING eligibility) + Full stock per inventory_id (available, not available by status, pending-entry ESTIMATE) with totals. Read-only; Full stock never counts as sellable ERP stock.', $company + ['country' => ['type' => 'string', 'pattern' => '^[A-Z]{2}$', 'default' => 'BR'], 'shipping_urgency' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_FULL_URGENCIES]], 'product_tags' => ['type' => 'array', 'maxItems' => 1, 'items' => ['type' => 'string', 'enum' => ['STAR_PRODUCTS']]], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 20], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id']],
             ['mercadolivre_get_full_stock_age', 'ESTIMATED age of the available Full stock of an inventory_id by band (0-30, 31-60, 61-90, 91-180, 181-270, 271-365, 366+ days; FIFO over the last 12 months of operations, because Mercado Livre publishes no stock-age API) and, only when rates (R$ per unit per band) are informed, the storage-cost estimate; without rates the cost is null (the tariff is not published by API). Reads up to ~40 pages: use sparingly. Read-only.', $company + ['inventory_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9]{4,20}$', 'description' => 'Full inventory_id (GET /items/{id} carries it; one per variation).'], 'rates' => ['type' => 'object', 'propertyNames' => ['enum' => self::MERCADOLIVRE_FULL_BANDS], 'additionalProperties' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1000], 'description' => 'Optional R$ per unit per age band, e.g. {"91-180": 1.5, "181-270": 3}.']], ['company_id', 'inventory_id']],
+            ['mercadolivre_list_questions', 'Lists the pre-sale questions received by the seller (newest first by default), optionally by status (UNANSWERED = waiting for an answer), listing or buyer. Source: GET /questions/search?seller_id=&api_version=4. Buyer contact data is never returned. Read-only.', $company + ['status' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_QUESTION_STATUSES], 'item_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Mercado Livre item id, e.g. MLB1234567890.'], 'from_user_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Buyer user id.'], 'sort' => ['type' => 'string', 'enum' => ['ASC', 'DESC'], 'default' => 'DESC'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id']],
+            ['mercadolivre_get_question', 'Reads one question with its answer (GET /questions/{id}?api_version=4). Read it before mercadolivre_answer_question. Read-only.', $company + ['question_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$']], ['company_id', 'question_id']],
+            ['mercadolivre_list_question_blocklist', 'Lists the buyers blocked from asking questions (GET /users/{seller_id}/questions_blacklist). Read-only.', $company + ['limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 1000, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 99999, 'default' => 0]], ['company_id']],
+            ['mercadolivre_list_unread_messages', 'Lists the post-sale conversations (pack_id) with unread buyer messages and the count of each (GET /messages/unread?role=seller&tag=post_sale). Read-only.', $company, ['company_id']],
+            ['mercadolivre_get_pack_messages', 'Reads the post-sale messages of a pack (use the order id when the order has no pack): who wrote (buyer/seller), text, moderation, conversation status and the 350-character limit. Does NOT mark the messages as read (mark_as_read=false). Source: GET /messages/packs/{pack_id}/sellers/{seller_id}?tag=post_sale. Read it before mercadolivre_send_pack_message. Read-only.', $company + ['pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 9999, 'default' => 0]], ['company_id', 'pack_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -206,6 +215,18 @@ final class McpBusinessTools
             $definitions[] = ['name' => 'mercadolivre_sync_full_replenishment',
                 'description' => 'Runs now the Full replenishment sync into the ERP: reads the Mercado Livre planning (read-only there) and stores the suggested quantity and the stock the channel reports on the ERP Full warehouse (the routine does the same daily). Never changes sellable stock or anything at Mercado Livre. Answers before/after (rows and changed products) and logs both. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + ['country' => ['type' => 'string', 'pattern' => '^[A-Z]{2}$', 'default' => 'BR']], 'required' => ['company_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_answer_question',
+                'description' => 'Answers a pre-sale question (POST /answers, up to 2000 characters). Only an UNANSWERED question accepts it. Reads the question before, sends, reads after and answers before/after (also logged without tokens). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['question_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_ANSWER_MAX_LENGTH]], 'required' => ['company_id', 'question_id', 'text'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_block_question_buyer',
+                'description' => 'Blocks a buyer from asking questions on the seller listings (POST /users/{seller_id}/questions_blacklist). Refuses blocking oneself or an already blocked buyer. Reads the blocklist before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['buyer_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Buyer user id (from mercadolivre_list_questions).']], 'required' => ['company_id', 'buyer_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_unblock_question_buyer',
+                'description' => 'Removes a buyer from the questions blocklist (DELETE /users/{seller_id}/questions_blacklist/{buyer_id}); refuses a buyer that is not blocked. Answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['buyer_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$']], 'required' => ['company_id', 'buyer_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_send_pack_message',
+                'description' => 'Answers the buyer of a pack in the post-sale chat (POST /messages/packs/{pack_id}/sellers/{seller_id}?tag=post_sale, up to 350 characters, no line breaks). The seller never starts a conversation: it needs a buyer message first, and a blocked conversation is refused. Reads the conversation before and after and answers before/after (also logged). Read mercadolivre_get_pack_messages first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$'], 'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_MESSAGE_MAX_LENGTH]], 'required' => ['company_id', 'pack_id', 'text'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -390,6 +411,15 @@ final class McpBusinessTools
             'mercadolivre_get_full_report' => $this->mercadoLivreGetFullReport($arguments),
             'mercadolivre_get_full_stock_age' => $this->mercadoLivreGetFullStockAge($arguments),
             'mercadolivre_sync_full_replenishment' => $this->mercadoLivre()->syncFullReplenishment($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreFullCountry($arguments)),
+            'mercadolivre_list_questions' => $this->mercadoLivreListQuestions($arguments),
+            'mercadolivre_get_question' => $this->mercadoLivre()->getQuestion($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'question_id')),
+            'mercadolivre_answer_question' => $this->mercadoLivre()->answerQuestion($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'question_id'), $this->mercadoLivreText($arguments, self::MERCADOLIVRE_ANSWER_MAX_LENGTH)),
+            'mercadolivre_list_question_blocklist' => $this->mercadoLivreListQuestionBlocklist($arguments),
+            'mercadolivre_block_question_buyer' => $this->mercadoLivre()->blockQuestionBuyer($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'buyer_id')),
+            'mercadolivre_unblock_question_buyer' => $this->mercadoLivre()->unblockQuestionBuyer($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'buyer_id')),
+            'mercadolivre_list_unread_messages' => $this->mercadoLivre()->listUnreadMessages($this->mercadoLivreCompanyId($arguments)),
+            'mercadolivre_get_pack_messages' => $this->mercadoLivreGetPackMessages($arguments),
+            'mercadolivre_send_pack_message' => $this->mercadoLivre()->sendPackMessage($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id'), $this->mercadoLivreText($arguments, self::MERCADOLIVRE_MESSAGE_MAX_LENGTH)),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -1020,6 +1050,75 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->getFullStockAge($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreFullInventoryId($arguments['inventory_id'] ?? null), $rates);
+    }
+
+    private function mercadoLivreNumericId(array $arguments, string $field): string
+    {
+        $id = $arguments[$field] ?? null;
+        if (!is_string($id) || preg_match('/^[1-9][0-9]{0,19}$/', trim($id)) !== 1) {
+            throw new \InvalidArgumentException($field . ' must be a numeric id');
+        }
+
+        return trim($id);
+    }
+
+    private function mercadoLivreText(array $arguments, int $max): string
+    {
+        $text = $arguments['text'] ?? null;
+        if (!is_string($text) || trim($text) === '' || mb_strlen(trim($text)) > $max) {
+            throw new \InvalidArgumentException('text must have 1 to ' . $max . ' characters');
+        }
+
+        return trim($text);
+    }
+
+    /** @return array{0: int, 1: int} */
+    private function mercadoLivrePaging(array $arguments, int $maxLimit, int $maxOffset): array
+    {
+        $limit = $arguments['limit'] ?? 50;
+        $offset = $arguments['offset'] ?? 0;
+        if (!is_int($limit) || $limit < 1 || $limit > $maxLimit || !is_int($offset) || $offset < 0 || $offset > $maxOffset) {
+            throw new \InvalidArgumentException('limit (1-' . $maxLimit . ')/offset (0-' . $maxOffset . ') are invalid');
+        }
+
+        return [$limit, $offset];
+    }
+
+    private function mercadoLivreListQuestions(array $arguments): array
+    {
+        $status = $arguments['status'] ?? null;
+        if ($status !== null && (!is_string($status) || !in_array($status, self::MERCADOLIVRE_QUESTION_STATUSES, true))) {
+            throw new \InvalidArgumentException('status must be one of ' . implode(', ', self::MERCADOLIVRE_QUESTION_STATUSES));
+        }
+        $itemId = $arguments['item_id'] ?? null;
+        if ($itemId !== null && (!is_string($itemId) || preg_match(self::MERCADOLIVRE_ID_PATTERN, trim($itemId)) !== 1)) {
+            throw new \InvalidArgumentException('item_id must look like MLB1234567890');
+        }
+        $from = $arguments['from_user_id'] ?? null;
+        if ($from !== null) {
+            $from = $this->mercadoLivreNumericId(['from_user_id' => $from], 'from_user_id');
+        }
+        $sort = $arguments['sort'] ?? 'DESC';
+        if (!is_string($sort) || !in_array($sort, ['ASC', 'DESC'], true)) {
+            throw new \InvalidArgumentException('sort must be ASC or DESC');
+        }
+        [$limit, $offset] = $this->mercadoLivrePaging($arguments, 50, 9999);
+
+        return $this->mercadoLivre()->listQuestions($this->mercadoLivreCompanyId($arguments), $status, $itemId === null ? null : trim($itemId), $from, $limit, $offset, $sort);
+    }
+
+    private function mercadoLivreListQuestionBlocklist(array $arguments): array
+    {
+        [$limit, $offset] = $this->mercadoLivrePaging($arguments, 1000, 99999);
+
+        return $this->mercadoLivre()->listQuestionBlocklist($this->mercadoLivreCompanyId($arguments), $limit, $offset);
+    }
+
+    private function mercadoLivreGetPackMessages(array $arguments): array
+    {
+        [$limit, $offset] = $this->mercadoLivrePaging($arguments, 100, 9999);
+
+        return $this->mercadoLivre()->getPackMessages($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id'), $limit, $offset);
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array
