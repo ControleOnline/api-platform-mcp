@@ -23,6 +23,7 @@ final class McpBusinessTools
         'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
         'mercadolivre_send_claim_message', 'mercadolivre_open_claim_dispute', 'mercadolivre_refund_claim', 'mercadolivre_partial_refund_claim', 'mercadolivre_allow_claim_return', 'mercadolivre_add_claim_shipping_evidence', 'mercadolivre_review_claim_return',
+        'mercadolivre_add_pack_note', 'mercadolivre_get_shipment_label', 'mercadolivre_send_order_feedback', 'mercadolivre_reply_order_feedback',
     ];
     /** Decoded clip size cap for the base64 MCP transport (Mercado Livre allows 280 MB via its API). */
     public const MERCADOLIVRE_CLIP_MAX_BYTES = 16 * 1024 * 1024;
@@ -42,6 +43,10 @@ final class McpBusinessTools
     public const MERCADOLIVRE_QUESTION_STATUSES = ['ANSWERED', 'BANNED', 'CLOSED_UNANSWERED', 'DELETED', 'DISABLED', 'UNANSWERED', 'UNDER_REVIEW'];
     public const MERCADOLIVRE_ANSWER_MAX_LENGTH = 2000;
     public const MERCADOLIVRE_MESSAGE_MAX_LENGTH = 350;
+    public const MERCADOLIVRE_PACK_NOTE_MAX_LENGTH = 300;
+    public const MERCADOLIVRE_FEEDBACK_MAX_LENGTH = 160;
+    public const MERCADOLIVRE_FEEDBACK_RATINGS = ['positive', 'neutral', 'negative'];
+    public const MERCADOLIVRE_LABEL_TYPES = ['pdf', 'zpl2'];
     public const MERCADOLIVRE_CLAIM_STATUSES = ['opened', 'closed'];
     public const MERCADOLIVRE_CLAIM_TYPES = ['mediations', 'return', 'returns', 'fulfillment', 'ml_case', 'cancel_sale', 'cancel_purchase', 'change', 'service'];
     public const MERCADOLIVRE_CLAIM_STAGES = ['claim', 'dispute', 'recontact', 'stale', 'none'];
@@ -122,6 +127,17 @@ final class McpBusinessTools
             ['mercadolivre_get_claim_resolutions', 'Reads what each side asked for (expected resolutions: refund, product, change_product, return_product, partial_refund and their status) and, when the seller may give one, the partial refund offers (percentages, amounts, recommendations and minimum restrictions). Read it before mercadolivre_partial_refund_claim. Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
             ['mercadolivre_get_claim_return', 'Reads the return (devolução) linked to a claim: status, money status (retained/refunded/available), refund moment, shipments (status, tracking number, destination kind and city), items, the seller reviews and the return shipping cost; and whether the seller may review it (OK or failed). Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
             ['mercadolivre_list_return_reasons', 'Lists the reasons (SRF2..SRF7) a seller may give for a failed return review; SRF2 and SRF4 need evidence. Source: GET /post-purchase/v1/returns/reasons?flow=seller_return_failed. Read-only.', $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).']], ['company_id', 'claim_id']],
+            ['mercadolivre_get_order_payments', 'Payments of an order: status, method, installments, amounts, taxes, shipping cost, marketplace fee and approval date, with the approved total. Buyer and card data are not returned. Source: GET /orders/{id}. Read-only.', $company + ['order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Mercado Livre order id (from mercadolivre_search_orders).']], ['company_id', 'order_id']],
+            ['mercadolivre_get_order_discounts', 'Discounts (campaign, coupon, cashback) that reached an order and who paid each (GET /orders/{id}/discounts). Read-only.', $company + ['order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Mercado Livre order id (from mercadolivre_search_orders).']], ['company_id', 'order_id']],
+            ['mercadolivre_get_order_shipments', 'Shipment ids and type (forward/return) of an order, with the order status, cancel detail, pack and shipping ids and no buyer personal data (GET /orders/{id}/shipments). Read-only.', $company + ['order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Mercado Livre order id (from mercadolivre_search_orders).']], ['company_id', 'order_id']],
+            ['mercadolivre_get_order_feedback', 'Feedback of an order: the one the seller gave (sale) and the one the buyer gave (purchase), with rating, fulfilled, reason, message and reply (GET /orders/{id}/feedback). Read-only.', $company + ['order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Mercado Livre order id (from mercadolivre_search_orders).']], ['company_id', 'order_id']],
+            ['mercadolivre_get_pack', 'Reads a pack (cart): status, the orders that share it and its shipment (GET /packs/{id}). Read-only.', $company + ['pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Pack id (the order pack_id; for an order without pack, the order id).']], ['company_id', 'pack_id']],
+            ['mercadolivre_list_pack_notes', 'Lists the private notes of a pack (who wrote: seller, collaborator, integrator) (GET /packs/{id}/notes). Read-only.', $company + ['pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Pack id (the order pack_id; for an order without pack, the order id).']], ['company_id', 'pack_id']],
+            ['mercadolivre_get_shipment', 'Reads a shipment of the seller: status/substatus, mode, logistic type, tracking, handling limit, estimated delivery, shipping cost and the destination city/state only (no recipient name, phone or street). Source: GET /shipments/{id}. Read-only.', $company + ['shipment_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Shipment id (the order shipping_id).']], ['company_id', 'shipment_id']],
+            ['mercadolivre_list_pending_shipments', 'Lists the shipments that still leave from the seller (Flex, agency, collection; never Full nor returns): mode, handling limit, printed/packed state, products to pack, and how many wait for Mercado Livre to release the label. Reuses the label routine of the packing display. refresh=true asks Mercado Livre for the current shipment state first (slower). Read-only.', $company + ['refresh' => ['type' => 'boolean', 'default' => False, 'description' => 'Read the shipment state again from Mercado Livre before listing.']], ['company_id']],
+            ['mercadolivre_list_billing_periods', 'Lists the monthly billing periods of Mercado Livre (amount, status, dates), newest first (GET /billing/integration/monthly/periods?group=ML&document_type=BILL). Mercado Livre limits this to about 5 calls per minute. Read-only.', $company + ['limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 24, 'default' => 12], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 1000]], ['company_id']],
+            ['mercadolivre_get_billing_payments', 'Payments and releases applied in a billing period (payment id, date, type, method, status, amount, amount in this period, remaining). Use the period key of mercadolivre_list_billing_periods. Source: GET /billing/integration/periods/key/{key}/group/ML/payment/details. Read-only.', $company + ['period_key' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', 'description' => 'Period key (AAAA-MM-DD) from mercadolivre_list_billing_periods.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'default' => 50], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 10000]], ['company_id', 'period_key']],
+            ['mercadolivre_get_billing_payment_charges', 'Charges and taxes that a billing payment settled (reconciliation): detail id, description, date and the amount applied, with the associated total. Source: GET /billing/integration/payment/{payment_id}/charges. Read-only.', $company + ['payment_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]{1,40}$', 'description' => 'payment_id from mercadolivre_get_billing_payments.'], 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'default' => 100], 'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 10000]], ['company_id', 'payment_id']],
             ['mercadolivre_get_category_attributes', 'Reads the attributes of a Mercado Livre category (required/optional, allowed values, units). Read it before mercadolivre_create_item.', $company + ['category_id' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]+$', 'description' => 'Leaf category id, e.g. MLB1234.']], ['company_id', 'category_id']],
         ];
         $definitions = [];
@@ -262,6 +278,18 @@ final class McpBusinessTools
             $definitions[] = ['name' => 'mercadolivre_review_claim_return',
                 'description' => 'Reviews a return that arrived (POST /post-purchase/v1/returns/{return_id}/return-review). Without reason = OK (needs return_review_ok). With reason (from mercadolivre_list_return_reasons) + message = failed review (needs return_review_fail; SRF2 and SRF4 need attachments already uploaded to Mercado Livre; file upload is not offered here). Needs confirm=true. Answers before/after (also logged). Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + ['claim_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Claim id (from mercadolivre_list_claims).'], 'reason' => ['type' => 'string', 'pattern' => '^[A-Z]{3}[0-9]{1,3}$', 'description' => 'Omit for an OK review (product arrived as expected). Otherwise a reason id of mercadolivre_list_return_reasons.'], 'message' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_CLAIM_MESSAGE_MAX_LENGTH], 'attachments' => ['type' => 'array', 'maxItems' => 10, 'items' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_.-]{1,125}$']], 'order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Only for cart returns with several orders.'], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: the action cannot be undone.']], 'required' => ['company_id', 'claim_id', 'confirm'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_add_pack_note',
+                'description' => 'Adds a private note (up to 300 characters) to a pack, visible to the seller team, not to the buyer (POST /packs/{id}/notes). Reads the notes before and after and answers before/after (also logged without the text). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['pack_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Pack id (the order pack_id; for an order without pack, the order id).'], 'note' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_PACK_NOTE_MAX_LENGTH]], 'required' => ['company_id', 'pack_id', 'note'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_get_shipment_label',
+                'description' => 'Downloads the label of one shipment of the seller (GET /shipment_labels, response_type pdf or zpl2) as content_base64 (up to 3 MB). Mercado Livre marks the shipment as printed when it is downloaded, so this is a write: it reads the shipment before and after and answers before/after (also logged without the file). Only for shipments ready to ship. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['shipment_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Shipment id (the order shipping_id).'], 'response_type' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_LABEL_TYPES, 'default' => 'pdf']], 'required' => ['company_id', 'shipment_id'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_send_order_feedback',
+                'description' => 'Gives the seller feedback of a sale (POST /orders/{id}/feedback): fulfilled true/false, rating positive/neutral/negative, optional message (up to 160 characters); a not fulfilled sale needs a reason (e.g. OUT_OF_STOCK) and may restock the item. Mercado Livre accepts it only once, so it needs confirm=true and is refused when it already exists. Reads the feedback before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Mercado Livre order id (from mercadolivre_search_orders).'], 'fulfilled' => ['type' => 'boolean'], 'rating' => ['type' => 'string', 'enum' => self::MERCADOLIVRE_FEEDBACK_RATINGS], 'message' => ['type' => 'string', 'maxLength' => self::MERCADOLIVRE_FEEDBACK_MAX_LENGTH], 'reason' => ['type' => 'string', 'pattern' => '^[A-Z_]{3,60}$', 'description' => 'Required when fulfilled is false, e.g. OUT_OF_STOCK.'], 'restock_item' => ['type' => 'boolean'], 'confirm' => ['type' => 'boolean', 'const' => true, 'description' => 'Must be true: the feedback cannot be changed afterwards.']], 'required' => ['company_id', 'order_id', 'fulfilled', 'rating', 'confirm'], 'additionalProperties' => false]];
+            $definitions[] = ['name' => 'mercadolivre_reply_order_feedback',
+                'description' => 'Replies publicly (up to 160 characters) to the feedback the buyer left on an order (POST /feedback/{id}/reply); needs a buyer feedback without reply. Reads the feedback before and after and answers before/after (also logged). Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + ['order_id' => ['type' => 'string', 'pattern' => '^[1-9][0-9]{0,19}$', 'description' => 'Mercado Livre order id (from mercadolivre_search_orders).'], 'reply' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MERCADOLIVRE_FEEDBACK_MAX_LENGTH]], 'required' => ['company_id', 'order_id', 'reply'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_sync_item',
                 'description' => 'Pushes stock (and price, when the integration supports it) of the local product linked to this listing to Mercado Livre, reusing the existing integration sync. Fails with a clear message when the listing is not linked to a local product. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId, 'required' => ['company_id', 'item_id'], 'additionalProperties' => false]];
@@ -470,6 +498,21 @@ final class McpBusinessTools
             'mercadolivre_allow_claim_return' => $this->mercadoLivre()->allowClaimReturn($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id')),
             'mercadolivre_add_claim_shipping_evidence' => $this->mercadoLivreAddClaimShippingEvidence($arguments),
             'mercadolivre_review_claim_return' => $this->mercadoLivreReviewClaimReturn($arguments),
+            'mercadolivre_get_order_payments' => $this->mercadoLivre()->getOrderPayments($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'order_id')),
+            'mercadolivre_get_order_discounts' => $this->mercadoLivre()->getOrderDiscounts($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'order_id')),
+            'mercadolivre_get_order_shipments' => $this->mercadoLivre()->getOrderShipments($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'order_id')),
+            'mercadolivre_get_order_feedback' => $this->mercadoLivre()->getOrderFeedback($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'order_id')),
+            'mercadolivre_get_pack' => $this->mercadoLivre()->getPack($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id')),
+            'mercadolivre_list_pack_notes' => $this->mercadoLivre()->listPackNotes($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id')),
+            'mercadolivre_add_pack_note' => $this->mercadoLivreAddPackNote($arguments),
+            'mercadolivre_get_shipment' => $this->mercadoLivre()->getShipment($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'shipment_id')),
+            'mercadolivre_get_shipment_label' => $this->mercadoLivreGetShipmentLabel($arguments),
+            'mercadolivre_list_pending_shipments' => $this->mercadoLivreListPendingShipments($arguments),
+            'mercadolivre_send_order_feedback' => $this->mercadoLivreSendOrderFeedback($arguments),
+            'mercadolivre_reply_order_feedback' => $this->mercadoLivreReplyOrderFeedback($arguments),
+            'mercadolivre_list_billing_periods' => $this->mercadoLivreListBillingPeriods($arguments),
+            'mercadolivre_get_billing_payments' => $this->mercadoLivreGetBillingPayments($arguments),
+            'mercadolivre_get_billing_payment_charges' => $this->mercadoLivreGetBillingPaymentCharges($arguments),
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
@@ -1277,6 +1320,105 @@ final class McpBusinessTools
         }
 
         return $this->mercadoLivre()->reviewClaimReturn($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'claim_id'), $review, $this->mercadoLivreConfirm($arguments));
+    }
+
+    private function mercadoLivreAddPackNote(array $arguments): array
+    {
+        $note = $arguments['note'] ?? null;
+        if (!is_string($note) || trim($note) === '' || mb_strlen(trim($note)) > self::MERCADOLIVRE_PACK_NOTE_MAX_LENGTH) {
+            throw new \InvalidArgumentException('note must have 1 to ' . self::MERCADOLIVRE_PACK_NOTE_MAX_LENGTH . ' characters');
+        }
+
+        return $this->mercadoLivre()->addPackNote($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'pack_id'), trim($note));
+    }
+
+    private function mercadoLivreGetShipmentLabel(array $arguments): array
+    {
+        $type = $arguments['response_type'] ?? 'pdf';
+        if (!is_string($type) || !in_array($type, self::MERCADOLIVRE_LABEL_TYPES, true)) {
+            throw new \InvalidArgumentException('response_type must be pdf or zpl2');
+        }
+
+        return $this->mercadoLivre()->getShipmentLabel($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'shipment_id'), $type);
+    }
+
+    private function mercadoLivreListPendingShipments(array $arguments): array
+    {
+        $refresh = $arguments['refresh'] ?? false;
+        if (!is_bool($refresh)) {
+            throw new \InvalidArgumentException('refresh must be a boolean');
+        }
+
+        return $this->mercadoLivre()->listPendingShipments($this->mercadoLivreCompanyId($arguments), $refresh);
+    }
+
+    private function mercadoLivreSendOrderFeedback(array $arguments): array
+    {
+        $confirm = $this->mercadoLivreConfirm($arguments);
+        $fulfilled = $arguments['fulfilled'] ?? null;
+        if (!is_bool($fulfilled)) {
+            throw new \InvalidArgumentException('fulfilled must be a boolean');
+        }
+        $rating = $arguments['rating'] ?? null;
+        if (!is_string($rating) || !in_array($rating, self::MERCADOLIVRE_FEEDBACK_RATINGS, true)) {
+            throw new \InvalidArgumentException('rating must be positive, neutral or negative');
+        }
+        $message = $arguments['message'] ?? null;
+        if ($message !== null && (!is_string($message) || mb_strlen(trim($message)) > self::MERCADOLIVRE_FEEDBACK_MAX_LENGTH)) {
+            throw new \InvalidArgumentException('message must have up to ' . self::MERCADOLIVRE_FEEDBACK_MAX_LENGTH . ' characters');
+        }
+        $reason = $arguments['reason'] ?? null;
+        if ($reason !== null && (!is_string($reason) || preg_match('/^[A-Z_]{3,60}$/', $reason) !== 1)) {
+            throw new \InvalidArgumentException('reason is invalid');
+        }
+        if (!$fulfilled && $reason === null) {
+            throw new \InvalidArgumentException('reason is required when fulfilled is false');
+        }
+        $restock = $arguments['restock_item'] ?? null;
+        if ($restock !== null && !is_bool($restock)) {
+            throw new \InvalidArgumentException('restock_item must be a boolean');
+        }
+
+        return $this->mercadoLivre()->sendOrderFeedback($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'order_id'), $fulfilled, $rating, $message === null ? null : trim($message), $reason, $restock, $confirm);
+    }
+
+    private function mercadoLivreReplyOrderFeedback(array $arguments): array
+    {
+        $reply = $arguments['reply'] ?? null;
+        if (!is_string($reply) || trim($reply) === '' || mb_strlen(trim($reply)) > self::MERCADOLIVRE_FEEDBACK_MAX_LENGTH) {
+            throw new \InvalidArgumentException('reply must have 1 to ' . self::MERCADOLIVRE_FEEDBACK_MAX_LENGTH . ' characters');
+        }
+
+        return $this->mercadoLivre()->replyOrderFeedback($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreNumericId($arguments, 'order_id'), trim($reply));
+    }
+
+    private function mercadoLivreListBillingPeriods(array $arguments): array
+    {
+        [$limit, $offset] = $this->mercadoLivrePaging($arguments + ['limit' => 12], 24, 1000);
+
+        return $this->mercadoLivre()->listBillingPeriods($this->mercadoLivreCompanyId($arguments), $limit, $offset);
+    }
+
+    private function mercadoLivreGetBillingPayments(array $arguments): array
+    {
+        $key = $arguments['period_key'] ?? null;
+        if (!is_string($key) || preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/', trim($key)) !== 1) {
+            throw new \InvalidArgumentException('period_key must be a date (AAAA-MM-DD) from mercadolivre_list_billing_periods');
+        }
+        [$limit, $offset] = $this->mercadoLivrePaging($arguments, 200, 10000);
+
+        return $this->mercadoLivre()->getBillingPayments($this->mercadoLivreCompanyId($arguments), trim($key), $limit, $offset);
+    }
+
+    private function mercadoLivreGetBillingPaymentCharges(array $arguments): array
+    {
+        $id = $arguments['payment_id'] ?? null;
+        if (!is_string($id) || preg_match('/^[A-Za-z0-9_-]{1,40}$/', trim($id)) !== 1) {
+            throw new \InvalidArgumentException('payment_id is invalid');
+        }
+        [$limit, $offset] = $this->mercadoLivrePaging($arguments + ['limit' => 100], 500, 10000);
+
+        return $this->mercadoLivre()->getBillingPaymentCharges($this->mercadoLivreCompanyId($arguments), trim($id), $limit, $offset);
     }
 
     private function mercadoLivreSetPricingAutomation(array $arguments): array
