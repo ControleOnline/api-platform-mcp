@@ -21,6 +21,7 @@ final class McpMercadoLivreToolsTest extends TestCase
     private const NEW_WRITE_TOOLS = [
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
+        'mercadolivre_set_pricing_automation',
     ];
 
     public function testWritableServerListsReadAndWriteToolsWithStrictSchemas(): void
@@ -72,6 +73,42 @@ final class McpMercadoLivreToolsTest extends TestCase
 
         self::assertSame(['searchOrders', 'importOrders', 'getCategoryAttributes'], array_column($provider->calls, 0));
         self::assertSame([7, 'MLB1234'], $provider->calls[2][1]);
+    }
+
+    public function testPricingAutomationToolsReadAndWrite(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        self::assertArrayHasKey('mercadolivre_get_pricing_automation', $tools);
+        self::assertNotContains('mercadolivre_get_pricing_automation', McpBusinessTools::MERCADOLIVRE_WRITE_TOOLS);
+        self::assertSame(['company_id', 'item_id', 'min_price'], $tools['mercadolivre_set_pricing_automation']['inputSchema']['required']);
+
+        $this->assertOk($this->call($service, 'mercadolivre_get_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123']));
+        self::assertSame(['getPricingAutomation', [7, 'MLB123']], $provider->calls[0]);
+
+        $this->assertOk($this->call($service, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'min_price' => 99.9, 'max_price' => 120, 'rule_id' => 'INT']));
+        self::assertSame(['setPricingAutomation', [7, 'MLB123', 99.9, 120.0, 'INT']], $provider->calls[1]);
+
+        $this->assertOk($this->call($service, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'min_price' => 50]));
+        self::assertSame([7, 'MLB123', 50.0, null, null], $provider->calls[2][1]);
+    }
+
+    public function testPricingAutomationWriteRejectsBadArgumentsAndReadOnlyServer(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'min_price' => 0]), 'min_price');
+        $this->assertToolError($this->call($service, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'min_price' => '10']), 'min_price');
+        $this->assertToolError($this->call($service, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'min_price' => 10, 'max_price' => 10]), 'max_price');
+        $this->assertToolError($this->call($service, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'bad', 'min_price' => 10]), 'item_id');
+        self::assertSame([], $provider->calls);
+
+        $readOnly = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $provider));
+        self::assertArrayHasKey('error', $this->call($readOnly, 'mercadolivre_set_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'min_price' => 10]));
+        self::assertSame([], $provider->calls);
     }
 
     public function testCreateItemDefaultsArePauseAfterCreateAndNoValidateOnly(): void
@@ -371,6 +408,8 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function updateItemDescription(int $companyId, string $itemId, string $plainText): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function updateItemStatus(int $companyId, string $itemId, string $status): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function syncItem(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function getPricingAutomation(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getItemClips(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
 

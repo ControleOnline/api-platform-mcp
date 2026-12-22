@@ -11,6 +11,7 @@ use ControleOnline\Entity\People;
  * and pull requests (list, read). Only for the platform super admin; the write tools follow the MCP write policy.
  * The token stays on the server (McpGithubClient). When the main company chose another ticket manager for the AI
  * (Jira, Trello, Notion, app-community#1819), ticket_manager_create_task opens the task there.
+ * An issue created here is also put on the Project 1 "Controle Online" board in Backlog (McpGithubBoard, api-platform-mcp#170).
  *
  * Every AI (the company's attendance AI included) reaches GitHub only through these tools.
  */
@@ -248,7 +249,15 @@ class McpGithubTools implements McpToolProviderInterface
             throw new \RuntimeException('GitHub did not create the issue (HTTP ' . $response['status'] . ').');
         }
 
-        return 'OK: issue #' . $response['body']['number'] . ' created: ' . ($response['body']['html_url'] ?? '');
+        $created = 'OK: issue #' . $response['body']['number'] . ' created: ' . ($response['body']['html_url'] ?? '');
+        // api-platform-mcp#170: the issue must reach the delivery board; a board failure is reported, the issue is kept.
+        $boardError = (new McpGithubBoard($this->http))->addToBacklog((string) ($response['body']['node_id'] ?? ''));
+        if ($boardError !== null) {
+            return $created . '. WARNING: the issue was NOT added to the board "' . McpGithubBoard::PROJECT_TITLE . '" ('
+                . $boardError . ') Tell the user it must be added to the board by hand.';
+        }
+
+        return $created . '. Added to the board "' . McpGithubBoard::PROJECT_TITLE . '" in ' . McpGithubBoard::STATUS . '.';
     }
 
     /** @param array<string, mixed> $args */

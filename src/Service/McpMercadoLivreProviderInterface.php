@@ -47,6 +47,15 @@ interface McpMercadoLivreProviderInterface
     /** Pushes stock/price of the linked local product to the listing (existing integration sync). */
     public function syncItem(int $companyId, string $itemId): array;
 
+    /** Pricing automation (min/max price) and available rules of a listing: GET /pricing-automation/items/{id}/automation + /rules. */
+    public function getPricingAutomation(int $companyId, string $itemId): array;
+
+    /**
+     * Sets min/max price of the listing automation (PUT, or POST when it has none yet). Must report before/after and
+     * log the change; $maxPrice null keeps the current maximum; $ruleId null picks the current/best rule.
+     */
+    public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array;
+
     /** Clips of a listing with moderation status per site (GET /marketplace/items/{id}/clips). */
     public function getItemClips(int $companyId, string $itemId): array;
 
