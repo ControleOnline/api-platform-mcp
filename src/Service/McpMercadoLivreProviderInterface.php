@@ -297,4 +297,21 @@ interface McpMercadoLivreProviderInterface
 
     /** Only to a type Mercado Livre allows; needs $confirm. */
     public function changeListingType(int $companyId, string $itemId, string $listingTypeId, bool $confirm = false): array;
+
+    /** Topics of the notifications (webhooks) the integration understands, how each is handled and the counts of the last days. */
+    public function getNotificationTopics(int $companyId, int $days = 7): array;
+
+    /** Events received (queued|processing|processed|error|pending), newest first; $attentionOnly = only the ones asking for the seller. */
+    public function listNotifications(int $companyId, ?string $topic = null, ?string $status = null, bool $attentionOnly = false, ?string $since = null, int $limit = 30, int $offset = 0): array;
+
+    public function getNotification(int $companyId, string $eventId): array;
+
+    /** Puts a failed event back in the queue; answers before/after. */
+    public function retryNotification(int $companyId, string $eventId): array;
+
+    /** What Mercado Livre could not deliver (kept 2 days). Read-only. */
+    public function getMissedFeeds(int $companyId, ?string $topic = null, int $limit = 50, int $offset = 0): array;
+
+    /** Passes the missed notifications through the same queue as the webhook (idempotent). */
+    public function reprocessMissedFeeds(int $companyId, ?string $topic = null): array;
 }
