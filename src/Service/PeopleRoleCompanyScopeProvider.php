@@ -13,7 +13,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * isUnrestricted() is true and the read tools skip the per-module "my companies" security filter (the
  * company scope below still applies).
  */
-final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInterface
+final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInterface, McpPlatformAdminAwareInterface
 {
     public function __construct(
         private readonly PeopleRoleService $peopleRoleService,

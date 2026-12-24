@@ -30,6 +30,8 @@ Toda capacidade nova vira tool no MCP. É proibido dar à IA acesso direto a ser
 
 Tools de escrita seguem a política de escrita do MCP e pedem `confirm=true`.
 
+`github_create_issue` também adiciona a issue ao GitHub Project 1 "Controle Online" com `Status = Backlog` (`McpGithubBoard`, api-platform-mcp#170); se o board falhar, a issue é mantida e a resposta da tool traz o aviso. Wiki: [Issue aberta pela IA entra no board](https://github.com/ControleOnline/api-platform-mcp/wiki/Issue-da-IA-entra-no-board).
+
 **Como adicionar uma tool nova:**
 1. No pacote dono do assunto, crie uma classe que implemente `ControleOnline\Service\McpToolProviderInterface` (autoconfigure a registra no MCP).
 2. Em `definitions($writeEnabled)`, devolva só as tools que o usuário atual pode usar (cheque o papel com `PeopleRoleService`) e esconda as de escrita quando `$writeEnabled` for falso.

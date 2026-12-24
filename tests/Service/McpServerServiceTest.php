@@ -391,6 +391,7 @@ final class McpServerServiceTest extends TestCase
             public function getItemDescription(int $companyId, string $itemId): array { return ['company_id' => $companyId, 'item_id' => $itemId]; }
             public function getCategory(int $companyId, string $categoryId): array { return ['company_id' => $companyId, 'id' => $categoryId]; }
             public function getOrder(int $companyId, string $orderId): array { return ['company_id' => $companyId, 'id' => $orderId]; }
+            public function getOrderFinance(int $companyId, string $orderId): array { return []; }
             public function searchOrders(int $companyId, int $offset = 0, int $limit = 50, ?string $status = null): array { return ['company_id' => $companyId, 'results' => []]; }
             public function importOrders(int $companyId, int $limit = 20, ?string $status = null): array { return ['company_id' => $companyId, 'imported' => 0]; }
             public function importProducts(int $companyId, int $showcaseId, int $limit = 50): array { return ['company_id' => $companyId, 'showcase_id' => $showcaseId]; }
@@ -400,6 +401,92 @@ final class McpServerServiceTest extends TestCase
             public function updateItemDescription(int $companyId, string $itemId, string $plainText): array { return []; }
             public function updateItemStatus(int $companyId, string $itemId, string $status): array { return []; }
             public function syncItem(int $companyId, string $itemId): array { return []; }
+            public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return []; }
+            public function listCompetition(int $companyId, ?string $status = "losing", bool $refresh = false, int $limit = 100): array { return []; }
+            public function getPricingAutomation(int $companyId, string $itemId): array { return []; }
+            public function getCatalogEligibility(int $companyId, array $itemIds): array { return []; }
+            public function optInCatalogListing(int $companyId, string $itemId, string $catalogProductId, ?int $variationId = null): array { return []; }
+            public function listPromotions(int $companyId): array { return []; }
+            public function getPromotion(int $companyId, string $promotionId, string $promotionType, bool $includeItems = true, ?string $status = null, ?string $itemId = null, int $limit = 50, ?string $searchAfter = null): array { return []; }
+            public function getItemPromotions(int $companyId, string $itemId): array { return []; }
+            public function joinPromotion(int $companyId, string $itemId, array $input): array { return []; }
+            public function leavePromotion(int $companyId, string $itemId, string $promotionType, ?string $promotionId = null): array { return []; }
+            public function createSellerCampaign(int $companyId, string $name, string $startDate, string $finishDate): array { return []; }
+            public function listAdsAdvertisers(int $companyId): array { return []; }
+            public function listAdsCampaigns(int $companyId, ?string $advertiserId = null, ?string $status = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, int $limit = 50, int $offset = 0, bool $summary = false): array { return []; }
+            public function getAdsCampaign(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null): array { return []; }
+            public function listAdsCampaignAds(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, ?string $status = null, int $limit = 50, int $offset = 0): array { return []; }
+            public function updateAdsCampaign(int $companyId, string $campaignId, ?string $status = null, ?float $budget = null, ?string $advertiserId = null): array { return []; }
+            public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return []; }
+            public function getFullStock(int $companyId, ?string $itemId = null, ?string $inventoryIds = null, bool $conditions = true): array { return []; }
+            public function listFullOperations(int $companyId, string $inventoryId, ?string $dateFrom = null, ?string $dateTo = null, ?string $type = null, int $limit = 100, ?string $scroll = null): array { return []; }
+            public function getFullOperation(int $companyId, string $operationId): array { return []; }
+            public function getFullReplenishment(int $companyId, ?string $userProductId = null, string $country = 'BR', ?string $shippingUrgency = null, ?string $productTags = null, int $limit = 20, int $offset = 0): array { return []; }
+            public function getFullReport(int $companyId, string $country = 'BR', ?string $shippingUrgency = null, ?string $productTags = null, int $limit = 20, int $offset = 0): array { return []; }
+            public function getFullStockAge(int $companyId, string $inventoryId, ?array $rates = null): array { return []; }
+            public function syncFullReplenishment(int $companyId, string $country = 'BR'): array { return []; }
+            public function listQuestions(int $companyId, ?string $status = null, ?string $itemId = null, ?string $fromUserId = null, int $limit = 50, int $offset = 0, string $sort = 'DESC'): array { return []; }
+            public function getQuestion(int $companyId, string $questionId): array { return []; }
+            public function answerQuestion(int $companyId, string $questionId, string $text): array { return []; }
+            public function listQuestionBlocklist(int $companyId, int $limit = 50, int $offset = 0): array { return []; }
+            public function blockQuestionBuyer(int $companyId, string $buyerId): array { return []; }
+            public function unblockQuestionBuyer(int $companyId, string $buyerId): array { return []; }
+            public function listUnreadMessages(int $companyId): array { return []; }
+            public function getPackMessages(int $companyId, string $packId, int $limit = 50, int $offset = 0): array { return []; }
+            public function sendPackMessage(int $companyId, string $packId, string $text): array { return []; }
+            public function getOrderPayments(int $companyId, string $orderId): array { return []; }
+            public function getOrderDiscounts(int $companyId, string $orderId): array { return []; }
+            public function getOrderShipments(int $companyId, string $orderId): array { return []; }
+            public function getOrderFeedback(int $companyId, string $orderId): array { return []; }
+            public function getPack(int $companyId, string $packId): array { return []; }
+            public function listPackNotes(int $companyId, string $packId): array { return []; }
+            public function addPackNote(int $companyId, string $packId, string $note): array { return []; }
+            public function getShipment(int $companyId, string $shipmentId): array { return []; }
+            public function getShipmentLabel(int $companyId, string $shipmentId, string $responseType = 'pdf'): array { return []; }
+            public function listPendingShipments(int $companyId, bool $refresh = false): array { return []; }
+            public function sendOrderFeedback(int $companyId, string $orderId, bool $fulfilled, string $rating, ?string $message, ?string $reason, ?bool $restockItem, bool $confirm): array { return []; }
+            public function replyOrderFeedback(int $companyId, string $orderId, string $reply): array { return []; }
+            public function listBillingPeriods(int $companyId, int $limit = 12, int $offset = 0): array { return []; }
+            public function getBillingPayments(int $companyId, string $periodKey, int $limit = 50, int $offset = 0): array { return []; }
+            public function getBillingPaymentCharges(int $companyId, string $paymentId, int $limit = 100, int $offset = 0): array { return []; }
+            public function getListingsBatch(int $companyId, array $itemIds, array $include = []): array { return []; }
+            public function getListingVariations(int $companyId, string $itemId): array { return []; }
+            public function getListingPictures(int $companyId, string $itemId): array { return []; }
+            public function getListingAttributes(int $companyId, string $itemId): array { return []; }
+            public function getListingQuality(int $companyId, string $itemId): array { return []; }
+            public function getListingInfractions(int $companyId, ?string $itemId = null, ?string $since = null, ?string $until = null, int $limit = 20, int $offset = 0): array { return []; }
+            public function getListingModeration(int $companyId, string $itemId): array { return []; }
+            public function getListingTypes(int $companyId, string $itemId): array { return []; }
+            public function getListingVisits(int $companyId, string $itemId, int $last = 30, ?string $ending = null): array { return []; }
+            public function addListingPicture(int $companyId, string $itemId, ?string $source = null, ?string $pictureId = null): array { return []; }
+            public function removeListingPicture(int $companyId, string $itemId, string $pictureId): array { return []; }
+            public function reorderListingPictures(int $companyId, string $itemId, array $pictureIds): array { return []; }
+            public function addListingVariation(int $companyId, string $itemId, array $variation): array { return []; }
+            public function updateListingVariation(int $companyId, string $itemId, string $variationId, array $changes, bool $confirm = false): array { return []; }
+            public function removeListingVariation(int $companyId, string $itemId, string $variationId, bool $confirm = false): array { return []; }
+            public function setListingAttributes(int $companyId, string $itemId, array $attributes, bool $confirm = false): array { return []; }
+            public function changeListingType(int $companyId, string $itemId, string $listingTypeId, bool $confirm = false): array { return []; }
+            public function getNotificationTopics(int $companyId, int $days = 7): array { return []; }
+            public function listNotifications(int $companyId, ?string $topic = null, ?string $status = null, bool $attentionOnly = false, ?string $since = null, int $limit = 30, int $offset = 0): array { return []; }
+            public function getNotification(int $companyId, string $eventId): array { return []; }
+            public function retryNotification(int $companyId, string $eventId): array { return []; }
+            public function getMissedFeeds(int $companyId, ?string $topic = null, int $limit = 50, int $offset = 0): array { return []; }
+            public function reprocessMissedFeeds(int $companyId, ?string $topic = null): array { return []; }
+            public function listClaims(int $companyId, ?string $status = null, ?string $type = null, ?string $stage = null, ?string $orderId = null, ?string $packId = null, int $limit = 30, int $offset = 0): array { return []; }
+            public function getClaim(int $companyId, string $claimId): array { return []; }
+            public function getClaimMessages(int $companyId, string $claimId): array { return []; }
+            public function getClaimEvidences(int $companyId, string $claimId): array { return []; }
+            public function getClaimHistory(int $companyId, string $claimId): array { return []; }
+            public function getClaimResolutions(int $companyId, string $claimId): array { return []; }
+            public function getClaimReturn(int $companyId, string $claimId): array { return []; }
+            public function listReturnReasons(int $companyId, string $claimId): array { return []; }
+            public function sendClaimMessage(int $companyId, string $claimId, string $receiverRole, string $text): array { return []; }
+            public function openClaimDispute(int $companyId, string $claimId): array { return []; }
+            public function refundClaim(int $companyId, string $claimId, bool $confirm): array { return []; }
+            public function partialRefundClaim(int $companyId, string $claimId, float $percentage, bool $confirm): array { return []; }
+            public function allowClaimReturn(int $companyId, string $claimId): array { return []; }
+            public function addClaimShippingEvidence(int $companyId, string $claimId, array $evidence, bool $confirm): array { return []; }
+            public function reviewClaimReturn(int $companyId, string $claimId, array $review, bool $confirm): array { return []; }
             public function getItemClips(int $companyId, string $itemId): array { return []; }
             public function uploadItemClip(int $companyId, string $itemId, string $filename, string $content, ?string $siteId = null): array { return []; }
         };
