@@ -1,16 +1,16 @@
 {
   "version": "1.0.87",
-  "rc": 12,
-  "branch": "rc/1.0.87-rc.12",
+  "rc": 15,
+  "branch": "rc/1.0.87-rc.15",
   "baseMaster": "6530f383fd6cd9020a0f7ff3abb23a409e64937b",
   "baseTag": "v1.0.86",
   "tasks": [
-    436
+    230
   ],
-  "taskRepository": "ControleOnline/api-platform-integration",
+  "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "7578bfc64e720322e577ba32f659ef0516adc318"
+    "ControleOnline/api-platform-mcp": "9e54a58e3e40ea62db021f59a8021ba9a54f215c"
   },
   "integration": [
     {
@@ -72,6 +72,11 @@
       "task": 436,
       "source": "task-436 @dffe039 (cherry-pick -x; PR #274 em dev)",
       "result": "7578bfc64e720322e577ba32f659ef0516adc318"
+    },
+    {
+      "task": 230,
+      "source": "dev 053d28d (PR #279, commits 703bbdf+ef6c4c5) applied as file checkout onto rc.12; rc.12 McpBusinessTools == dev pre-#279",
+      "result": "9e54a58e3e40ea62db021f59a8021ba9a54f215c"
     }
   ],
   "validation": {
@@ -86,9 +91,10 @@
     "rc9": "Tools MCP de reclamações e devoluções do Mercado Livre: mercadolivre_list_claims, mercadolivre_get_claim, mercadolivre_get_claim_messages, mercadolivre_get_claim_evidences, mercadolivre_get_claim_history, mercadolivre_get_claim_resolutions, mercadolivre_get_claim_return, mercadolivre_list_return_reasons e as escritas mercadolivre_send_claim_message, mercadolivre_open_claim_dispute, mercadolivre_refund_claim, mercadolivre_partial_refund_claim, mercadolivre_allow_claim_return, mercadolivre_add_claim_shipping_evidence e mercadolivre_review_claim_return (api-platform-integration#433). Staging (rc/1.0.87-rc.8) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 28/28 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (433) e `preservedTasks` as já presentes no staging.",
     "rc10": "Tools MCP de pedidos, envios e financeiro do Mercado Livre: mercadolivre_get_order_payments, mercadolivre_get_order_discounts, mercadolivre_get_order_shipments, mercadolivre_get_order_feedback, mercadolivre_get_pack, mercadolivre_list_pack_notes, mercadolivre_get_shipment, mercadolivre_list_pending_shipments, mercadolivre_list_billing_periods, mercadolivre_get_billing_payments, mercadolivre_get_billing_payment_charges e as escritas mercadolivre_add_pack_note, mercadolivre_get_shipment_label, mercadolivre_send_order_feedback e mercadolivre_reply_order_feedback (api-platform-integration#434). Staging (rc/1.0.87-rc.9) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 29/29 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (434) e `preservedTasks` as já presentes no staging.",
     "rc11": "Tools MCP de anúncios do Mercado Livre: mercadolivre_get_listings_batch, mercadolivre_get_listing_variations, mercadolivre_get_listing_pictures, mercadolivre_get_listing_attributes, mercadolivre_get_listing_quality, mercadolivre_get_listing_infractions, mercadolivre_get_listing_moderation, mercadolivre_get_listing_types, mercadolivre_get_listing_visits e as escritas mercadolivre_add_listing_picture, mercadolivre_remove_listing_picture, mercadolivre_reorder_listing_pictures, mercadolivre_add_listing_variation, mercadolivre_update_listing_variation, mercadolivre_remove_listing_variation, mercadolivre_set_listing_attributes, mercadolivre_change_listing_type (api-platform-integration#435). Staging (rc/1.0.87-rc.10) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 30/30 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (435) e `preservedTasks` as já presentes no staging.",
-    "rc12": "Tools MCP das notificações do Mercado Livre: mercadolivre_get_notification_topics, mercadolivre_list_notifications, mercadolivre_get_notification, mercadolivre_get_missed_feeds, mercadolivre_retry_notification e mercadolivre_reprocess_missed_feeds (api-platform-integration#436). Staging (rc/1.0.87-rc.11) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 31/31 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (436) e `preservedTasks` as já presentes no staging."
+    "rc12": "Tools MCP das notificações do Mercado Livre: mercadolivre_get_notification_topics, mercadolivre_list_notifications, mercadolivre_get_notification, mercadolivre_get_missed_feeds, mercadolivre_retry_notification e mercadolivre_reprocess_missed_feeds (api-platform-integration#436). Staging (rc/1.0.87-rc.11) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 31/31 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (436) e `preservedTasks` as já presentes no staging.",
+    "rc15": "QA-fix de api-platform-mcp#230: PHPUnit no CI (php-checks.yml) e extração de McpMercadoLivreWriteTools. Base rc/1.0.87-rc.12 (pin atual do api-community staging e master), não rc.13: a api-community#539 (rc.13, c3po) voltou ao Developer sem agent:qa:accepted/agent:security:accepted e fica fora. rc.14 descartada pelo mesmo motivo."
   },
-  "preserves": "rc/1.0.87-rc.11 (staging: tasks 407, 413, 427, 428, 429, 430, 431, 432, 433, 434, 435)",
+  "preserves": "rc/1.0.87-rc.12 (tasks 407, 413, 427-436 de api-platform-integration)",
   "preservedTasks": [
     407,
     413,
