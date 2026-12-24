@@ -1,0 +1,37 @@
+name: PHP checks
+
+# PHPUnit for the MCP module (api-platform-mcp#230): every test the delivery
+# adds must run in CI for the delivered SHA.
+on:
+  pull_request:
+    branches: [dev, staging, master]
+  push:
+    branches: ['task-*']
+
+permissions:
+  contents: read
+
+jobs:
+  phpunit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          tools: composer
+          coverage: none
+
+      - name: Validate composer files
+        run: composer validate --no-check-publish --no-check-lock
+
+      - name: Syntax check (php -l)
+        run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Run PHPUnit
+        # phpunit.xml.dist logs JUnit into the host app tree (../../../var); CI has no host app.
+        run: vendor/bin/phpunit --no-logging
