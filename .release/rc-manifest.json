@@ -1,16 +1,16 @@
 {
   "version": "1.0.87",
-  "rc": 13,
-  "branch": "rc/1.0.87-rc.13",
+  "rc": 14,
+  "branch": "rc/1.0.87-rc.14",
   "baseMaster": "6530f383fd6cd9020a0f7ff3abb23a409e64937b",
   "baseTag": "v1.0.86",
   "tasks": [
-    539
+    230
   ],
-  "taskRepository": "ControleOnline/api-community",
+  "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "463a439107be7deb7d72d2f92cd371b6e9aae1df"
+    "ControleOnline/api-platform-mcp": "2f9a435e0bd18979562d3f18d49a15793ce4471d"
   },
   "integration": [
     {
@@ -77,6 +77,11 @@
       "task": 539,
       "source": "task-539 @fe12fbb (cherry-pick -x; PR #215 em dev; composer.lock acidental do commit original removido)",
       "result": "463a439107be7deb7d72d2f92cd371b6e9aae1df"
+    },
+    {
+      "task": 230,
+      "source": "dev 053d28d (PR #279, commits 703bbdf+ef6c4c5) applied as file checkout onto rc.13; staging McpBusinessTools == dev pre-#279",
+      "result": "2f9a435e0bd18979562d3f18d49a15793ce4471d"
     }
   ],
   "validation": {
@@ -92,9 +97,10 @@
     "rc10": "Tools MCP de pedidos, envios e financeiro do Mercado Livre: mercadolivre_get_order_payments, mercadolivre_get_order_discounts, mercadolivre_get_order_shipments, mercadolivre_get_order_feedback, mercadolivre_get_pack, mercadolivre_list_pack_notes, mercadolivre_get_shipment, mercadolivre_list_pending_shipments, mercadolivre_list_billing_periods, mercadolivre_get_billing_payments, mercadolivre_get_billing_payment_charges e as escritas mercadolivre_add_pack_note, mercadolivre_get_shipment_label, mercadolivre_send_order_feedback e mercadolivre_reply_order_feedback (api-platform-integration#434). Staging (rc/1.0.87-rc.9) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 29/29 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (434) e `preservedTasks` as já presentes no staging.",
     "rc11": "Tools MCP de anúncios do Mercado Livre: mercadolivre_get_listings_batch, mercadolivre_get_listing_variations, mercadolivre_get_listing_pictures, mercadolivre_get_listing_attributes, mercadolivre_get_listing_quality, mercadolivre_get_listing_infractions, mercadolivre_get_listing_moderation, mercadolivre_get_listing_types, mercadolivre_get_listing_visits e as escritas mercadolivre_add_listing_picture, mercadolivre_remove_listing_picture, mercadolivre_reorder_listing_pictures, mercadolivre_add_listing_variation, mercadolivre_update_listing_variation, mercadolivre_remove_listing_variation, mercadolivre_set_listing_attributes, mercadolivre_change_listing_type (api-platform-integration#435). Staging (rc/1.0.87-rc.10) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 30/30 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (435) e `preservedTasks` as já presentes no staging.",
     "rc12": "Tools MCP das notificações do Mercado Livre: mercadolivre_get_notification_topics, mercadolivre_list_notifications, mercadolivre_get_notification, mercadolivre_get_missed_feeds, mercadolivre_retry_notification e mercadolivre_reprocess_missed_feeds (api-platform-integration#436). Staging (rc/1.0.87-rc.11) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 31/31 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (436) e `preservedTasks` as já presentes no staging.",
-    "rc13": "Tools MCP c3po_companies, c3po_services, c3po_service e c3po_incidents (api-community#539): leitura do C3PO só para o super admin, desligadas sem C3PO_API_URL/C3PO_API_KEY. Staging (rc/1.0.87-rc.12) + cherry-pick -x apenas do commit da task. As tasks anteriores (repositório api-platform-integration) seguem em preservedTasks."
+    "rc13": "Tools MCP c3po_companies, c3po_services, c3po_service e c3po_incidents (api-community#539): leitura do C3PO só para o super admin, desligadas sem C3PO_API_URL/C3PO_API_KEY. Staging (rc/1.0.87-rc.12) + cherry-pick -x apenas do commit da task. As tasks anteriores (repositório api-platform-integration) seguem em preservedTasks.",
+    "rc14": "QA-fix de api-platform-mcp#230: PHPUnit no CI (php-checks.yml) e extração de McpMercadoLivreWriteTools (McpBusinessTools abaixo do delta). Staging (rc/1.0.87-rc.13) + delta da task; diff idêntico a dev 053d28d nos 3 arquivos."
   },
-  "preserves": "rc/1.0.87-rc.12 (staging: api-platform-integration tasks 407, 413, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436)",
+  "preserves": "rc/1.0.87-rc.13 (staging: tasks 407, 413, 427-436 de api-platform-integration e 539 de api-community)",
   "preservedTasks": [
     407,
     413,
@@ -107,6 +113,7 @@
     433,
     434,
     435,
-    436
+    436,
+    539
   ]
 }
