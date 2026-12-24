@@ -1,0 +1,65 @@
+name: PHP checks
+
+# PHPUnit for the MCP module (api-platform-mcp#230): every test the delivery
+# adds must run in CI for the delivered SHA.
+on:
+  pull_request:
+    branches: [dev, staging, master]
+  push:
+    branches: ['task-*']
+
+permissions:
+  contents: read
+
+jobs:
+  phpunit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          tools: composer
+          coverage: none
+
+      - name: Validate composer files
+        run: composer validate --no-check-publish --no-check-lock
+
+      - name: Syntax check (php -l)
+        run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Run PHPUnit (self-contained suites)
+        # Explicit list, as in api-platform-integration php-checks: these suites
+        # run without the host app. The other suites need Doctrine/host services
+        # or are stale against McpServerService and are tracked in a follow-up.
+        # phpunit.xml.dist logs JUnit into the host app tree (../../../var),
+        # hence --no-logging.
+        run: |
+          set -e
+          for suite in \
+            tests/Controller/McpControllerRouteTest.php \
+            tests/EventSubscriber/McpTenantDomainSubscriberTest.php \
+            tests/Service/ApiPlatformMcpApiCatalogTest.php \
+            tests/Service/McpAmazonToolsTest.php \
+            tests/Service/McpApiRequestDispatcherTest.php \
+            tests/Service/McpApiToolsTest.php \
+            tests/Service/McpChatBurstTest.php \
+            tests/Service/McpChatLlmClientTest.php \
+            tests/Service/McpChatPromptsTest.php \
+            tests/Service/McpHandoffReviewRoutineTest.php \
+            tests/Service/McpKnowledgeSourcesTest.php \
+            tests/Service/McpMercadoLivreToolsTest.php \
+            tests/Service/McpServerServiceTest.php \
+            tests/Service/McpServiceWiringTest.php \
+            tests/Service/McpShopeeToolsTest.php \
+            tests/Service/McpTicketManagerTest.php \
+            tests/Service/McpTrelloWebhookTest.php \
+          ; do
+            echo "::group::$suite"
+            vendor/bin/phpunit --no-logging --fail-on-skipped "$suite"
+            echo "::endgroup::"
+          done
