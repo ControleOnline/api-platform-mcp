@@ -5,13 +5,21 @@ declare(strict_types=1);
 namespace ControleOnline\Service;
 
 use ControleOnline\Entity\People;
+use ControleOnline\EventSubscriber\McpTenantDomainSubscriber;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
- * Companies the current user may query through the MCP read tools: the companies where he works; for the
- * super admin, every company of the main company's commercial chain (app-community#1778). In that case
- * isUnrestricted() is true and the read tools skip the per-module "my companies" security filter (the
- * company scope below still applies).
+ * Operable companies of the current user for every MCP tool: list_my_companies and the company_id check of
+ * the read and write tools (api-platform-mcp#284).
+ *
+ * - Only the companies the user is directly linked to as a person (owner, employee, ...). Companies of the
+ *   commercial chain (clients, providers, franchisees, branches) are never operable companies, not even for
+ *   the super admin: a client company is only returned by a clients query, with its link type.
+ * - On the tenant endpoint `/mcp/{tenant.domain}` the scope is also locked to the tenant company, fail-closed.
+ *
+ * isUnrestricted() still lets the super admin skip the per-module "my companies" security filter; the company
+ * scope below always applies.
  */
 final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInterface, McpPlatformAdminAwareInterface
 {
@@ -19,6 +27,7 @@ final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInt
         private readonly PeopleRoleService $peopleRoleService,
         private readonly ?TokenStorageInterface $tokens = null,
         private readonly ?McpChatAppIdentity $appIdentity = null,
+        private readonly ?RequestStack $requestStack = null,
     ) {
     }
 
@@ -34,17 +43,29 @@ final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInt
 
     public function listForCurrentUser(): array
     {
-        if ($this->tokens?->getToken()?->hasAttribute(McpChatAppIdentity::SCOPE)) {
-            $source = $this->appIdentity?->roles()->getAccessibleCompaniesForPeople() ?? [];
-        } else {
-            $source = $this->isUnrestricted()
-                ? $this->peopleRoleService->getPanelCompanies()
-                : $this->peopleRoleService->getAccessibleCompaniesForPeople();
+        // Never getPanelCompanies(): the super admin does not widen the operable companies to the chain.
+        $source = $this->tokens?->getToken()?->hasAttribute(McpChatAppIdentity::SCOPE)
+            ? ($this->appIdentity?->roles()->getAccessibleCompaniesForPeople() ?? [])
+            : $this->peopleRoleService->getAccessibleCompaniesForPeople();
+
+        $tenantCompanyId = null;
+        if ($this->isTenantEndpoint()) {
+            try {
+                $tenantCompanyId = (int) $this->peopleRoleService->getMainCompany()->getId();
+            } catch (\Throwable) {
+                return [];
+            }
+            if ($tenantCompanyId <= 0) {
+                return [];
+            }
         }
 
         $companies = [];
         foreach ($source as $company) {
             if (!$company instanceof People || $company->getId() === null) {
+                continue;
+            }
+            if ($tenantCompanyId !== null && (int) $company->getId() !== $tenantCompanyId) {
                 continue;
             }
 
@@ -56,5 +77,13 @@ final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInt
         }
 
         return $companies;
+    }
+
+    private function isTenantEndpoint(): bool
+    {
+        $request = $this->requestStack?->getMainRequest();
+
+        return $request !== null
+            && trim((string) $request->attributes->get(McpTenantDomainSubscriber::TENANT_ATTRIBUTE, '')) !== '';
     }
 }
