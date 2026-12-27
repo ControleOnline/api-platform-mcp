@@ -507,4 +507,118 @@ final class McpServerServiceTest extends TestCase
         self::assertSame(['company_id' => 42, 'connected' => true], json_decode($response['result']['content'][0]['text'], true));
     }
 
+    /**
+     * api-platform-mcp#284: every tools/call is checked against list_my_companies before the tool runs, so a
+     * provider with its own wider access rule (Trello canAccessCompany() includes the commercial chain; the
+     * integration providers ignore the /mcp/{tenant} lock) cannot reach a company outside the scope.
+     */
+    public function testCompanyOutsideTheScopeIsDeniedBeforeAnyProviderRuns(): void
+    {
+        $provider = self::recordingProvider();
+        $service = new McpServerService(false, self::scopeOf([1]), toolProviders: [$provider]);
+
+        foreach ([
+            ['company_id' => 1814],
+            ['company_id' => '1814'],
+            ['company_id' => '/people/1814'],
+            ['company_id' => 'abc'],
+            ['body' => ['provider_id' => 1814]],
+            ['company_id' => 1, 'payload' => ['destination_company_id' => 1814]],
+        ] as $arguments) {
+            $result = self::callTool($service, 'trello_status', $arguments)['result'];
+            self::assertTrue($result['isError'], json_encode($arguments));
+            self::assertStringContainsString('list_my_companies', $result['content'][0]['text']);
+        }
+        self::assertSame([], $provider->calls, 'the provider never runs for a company outside the scope');
+
+        $allowed = self::callTool($service, 'trello_status', ['company_id' => 1, 'body' => ['provider_id' => '/people/1']])['result'];
+        self::assertFalse($allowed['isError']);
+        self::assertCount(1, $provider->calls);
+    }
+
+    public function testTenantScopeWithoutCompaniesDeniesEveryCompanyArgument(): void
+    {
+        // Unresolvable tenant => empty scope (PeopleRoleCompanyScopeProvider fails closed) => no company is operable.
+        $provider = self::recordingProvider();
+        $service = new McpServerService(false, self::scopeOf([]), toolProviders: [$provider]);
+
+        self::assertTrue(self::callTool($service, 'trello_status', ['company_id' => 1])['result']['isError']);
+        self::assertSame([], $provider->calls);
+    }
+
+    public function testToolsWithoutCompanyArgumentsAndC3poMonitorIdsAreNotScoped(): void
+    {
+        $provider = self::recordingProvider(['trello_status', 'c3po_services']);
+        $service = new McpServerService(false, self::scopeOf([1]), toolProviders: [$provider]);
+
+        self::assertFalse(self::callTool($service, 'trello_status', ['board_id' => 'abc'])['result']['isError']);
+        // C3PO company_id is a monitor id of the external C3PO service, not a ControleOnline company.
+        self::assertFalse(self::callTool($service, 'c3po_services', ['company_id' => 3])['result']['isError']);
+        self::assertCount(2, $provider->calls);
+    }
+
+    public function testWithoutScopeProviderTheCallKeepsTheProviderOwnCheck(): void
+    {
+        $provider = self::recordingProvider();
+        $service = new McpServerService(false, toolProviders: [$provider]);
+
+        self::assertFalse(self::callTool($service, 'trello_status', ['company_id' => 1814])['result']['isError']);
+        self::assertCount(1, $provider->calls);
+    }
+
+    /** @param list<int> $ids */
+    private static function scopeOf(array $ids): McpCompanyScopeProviderInterface
+    {
+        return new class ($ids) implements McpCompanyScopeProviderInterface {
+            /** @param list<int> $ids */
+            public function __construct(private readonly array $ids)
+            {
+            }
+
+            public function listForCurrentUser(): array
+            {
+                return array_map(static fn (int $id): array => ['id' => $id, 'name' => 'Company ' . $id, 'alias' => ''], $this->ids);
+            }
+        };
+    }
+
+    /** @param list<string> $names */
+    private static function recordingProvider(array $names = ['trello_status']): object
+    {
+        return new class ($names) implements \ControleOnline\Service\McpToolProviderInterface {
+            /** @var list<array{string, array<string, mixed>}> */
+            public array $calls = [];
+
+            /** @param list<string> $names */
+            public function __construct(private readonly array $names)
+            {
+            }
+
+            public function definitions(bool $writeEnabled): array
+            {
+                return array_map(static fn (string $name): array => [
+                    'name' => $name, 'description' => $name, 'inputSchema' => ['type' => 'object'],
+                ], $this->names);
+            }
+
+            public function call(string $name, array $arguments, bool $writeEnabled): mixed
+            {
+                $this->calls[] = [$name, $arguments];
+
+                return ['ok' => true];
+            }
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    private static function callTool(McpServerService $service, string $name, array $arguments): array
+    {
+        return $service->handle([
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => $name, 'arguments' => $arguments],
+        ]);
+    }
 }
