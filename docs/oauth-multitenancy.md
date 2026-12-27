@@ -36,3 +36,12 @@ request listener switches databases. Bare `/mcp` uses the API host's main domain
 The URL value overrides `app-domain`, `Origin`, and `Referer`, so a client cannot
 switch the MCP request to an unrelated tenant by supplying headers. The subscriber
 runs before routing because database selection happens earlier than route matching.
+
+## Organizations chosen on consent (ui-login#85)
+
+The OAuth consent screen lets the user tick which organizations the client may use.
+api-platform-users signs the ticked ids into the token (`companies` claim) and exposes
+them on the `/mcp` request as the attribute `oauth_company_ids`.
+`PeopleRoleCompanyScopeProvider` intersects the operable companies with that list, so
+`list_my_companies` and the company check of every read and write tool deny an
+unticked organization. A token without the claim keeps the scope above.
