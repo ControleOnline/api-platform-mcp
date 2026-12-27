@@ -12,6 +12,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
 /** Selects the tenant from the MCP URL before multi-tenancy switches databases. */
 final class McpTenantDomainSubscriber implements EventSubscriberInterface
 {
+    public const TENANT_ATTRIBUTE = '_mcp_tenant_domain';
+
     public function __construct(private readonly DomainService $domainService)
     {
     }
@@ -47,5 +49,9 @@ final class McpTenantDomainSubscriber implements EventSubscriberInterface
         // The MCP URL is authoritative; ignore client-provided tenant headers.
         $request->headers->set('app-domain', $domain);
         $request->attributes->set('app-domain', $domain);
+        if (trim($tenantDomain) !== '') {
+            // Locks the company scope to the tenant company (api-platform-mcp#284).
+            $request->attributes->set(self::TENANT_ATTRIBUTE, trim($tenantDomain));
+        }
     }
 }

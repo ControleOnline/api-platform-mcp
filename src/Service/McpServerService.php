@@ -200,6 +200,21 @@ class McpServerService
             throw new \InvalidArgumentException('Tool name is required');
         }
 
+        // Central company check (api-platform-mcp#284), see McpCompanyArgumentGuard.
+        $outOfScope = McpCompanyArgumentGuard::firstOutsideScope((string) $name, $arguments, $this->companyScopeProvider);
+        if ($outOfScope !== null) {
+            return [
+                'content' => [[
+                    'type' => 'text',
+                    'text' => sprintf(
+                        'Company %d is not one of the companies this connection may operate. Use a company_id returned by list_my_companies.',
+                        $outOfScope
+                    ),
+                ]],
+                'isError' => true,
+            ];
+        }
+
         $isWriteTool = in_array($name, McpBusinessTools::writeToolNames(), true);
         if ($isWriteTool && $this->isReadOnly()) {
             throw new \InvalidArgumentException('Write operations are disabled');
