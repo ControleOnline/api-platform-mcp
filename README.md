@@ -18,7 +18,7 @@ Expõe o endpoint HTTP `/mcp` para agentes de IA (LLMs) consultarem dados e, qua
 
 ## Tools disponíveis
 
-- `list_my_companies`: empresas habilitadas que o usuário pode acessar.
+- `list_my_companies`: empresas operáveis do usuário — só as empresas em que ele tem vínculo direto (owner, funcionário...). Clientes, fornecedores, franquias e filiais da cadeia comercial nunca entram, nem para super admin (aparecem só na consulta do tipo, ex.: `clients`). No endpoint de tenant `/mcp/{dominio}` a lista fica travada na empresa do tenant, fail-closed; o `company_id` de leitura e escrita é validado contra essa lista (#284).
 - `list_query_datasets`: áreas de dados habilitadas: `sales`, `orders`, `invoices`, `products`, `inventory`, `wallets`, `employees`, `clients`, `suppliers`, `salespeople`, `commissions`, `configs`, `devices`, `displays` e `production_queue`.
 - `query_business_data`: consulta com intervalo opcional de datas, empresa e limite de até 100 linhas. Para perguntas por período, informe `from` e `to`; use `list_my_companies` antes para resolver `company_id`.
 - `dataset=orders` consulta pedidos de todos os tipos; `dataset=sales` consulta somente vendas encerradas.
