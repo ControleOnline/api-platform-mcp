@@ -1,16 +1,16 @@
 {
   "version": "1.0.87",
-  "rc": 15,
-  "branch": "rc/1.0.87-rc.15",
+  "rc": 16,
+  "branch": "rc/1.0.87-rc.16",
   "baseMaster": "6530f383fd6cd9020a0f7ff3abb23a409e64937b",
   "baseTag": "v1.0.86",
   "tasks": [
-    230
+    284
   ],
   "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "9e54a58e3e40ea62db021f59a8021ba9a54f215c"
+    "ControleOnline/api-platform-mcp": "886b2f22018ec67b94d2d2c32b80586d0b421823"
   },
   "integration": [
     {
@@ -77,6 +77,16 @@
       "task": 230,
       "source": "dev 053d28d (PR #279, commits 703bbdf+ef6c4c5) applied as file checkout onto rc.12; rc.12 McpBusinessTools == dev pre-#279",
       "result": "9e54a58e3e40ea62db021f59a8021ba9a54f215c"
+    },
+    {
+      "task": 284,
+      "source": "task-284 @df12a37,80dd2e9,6415570 (cherry-pick -x; PRs #285, #286, #288 em dev)",
+      "result": "886b2f22018ec67b94d2d2c32b80586d0b421823",
+      "picks": {
+        "df12a37": "c8737fb7a99fc513f3f3bab13b7baa608db0c8a0",
+        "80dd2e9": "4014ec9bc86d8139aefa724f35dfc5da6364d68d",
+        "6415570": "886b2f22018ec67b94d2d2c32b80586d0b421823"
+      }
     }
   ],
   "validation": {
@@ -92,9 +102,10 @@
     "rc10": "Tools MCP de pedidos, envios e financeiro do Mercado Livre: mercadolivre_get_order_payments, mercadolivre_get_order_discounts, mercadolivre_get_order_shipments, mercadolivre_get_order_feedback, mercadolivre_get_pack, mercadolivre_list_pack_notes, mercadolivre_get_shipment, mercadolivre_list_pending_shipments, mercadolivre_list_billing_periods, mercadolivre_get_billing_payments, mercadolivre_get_billing_payment_charges e as escritas mercadolivre_add_pack_note, mercadolivre_get_shipment_label, mercadolivre_send_order_feedback e mercadolivre_reply_order_feedback (api-platform-integration#434). Staging (rc/1.0.87-rc.9) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 29/29 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (434) e `preservedTasks` as já presentes no staging.",
     "rc11": "Tools MCP de anúncios do Mercado Livre: mercadolivre_get_listings_batch, mercadolivre_get_listing_variations, mercadolivre_get_listing_pictures, mercadolivre_get_listing_attributes, mercadolivre_get_listing_quality, mercadolivre_get_listing_infractions, mercadolivre_get_listing_moderation, mercadolivre_get_listing_types, mercadolivre_get_listing_visits e as escritas mercadolivre_add_listing_picture, mercadolivre_remove_listing_picture, mercadolivre_reorder_listing_pictures, mercadolivre_add_listing_variation, mercadolivre_update_listing_variation, mercadolivre_remove_listing_variation, mercadolivre_set_listing_attributes, mercadolivre_change_listing_type (api-platform-integration#435). Staging (rc/1.0.87-rc.10) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 30/30 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (435) e `preservedTasks` as já presentes no staging.",
     "rc12": "Tools MCP das notificações do Mercado Livre: mercadolivre_get_notification_topics, mercadolivre_list_notifications, mercadolivre_get_notification, mercadolivre_get_missed_feeds, mercadolivre_retry_notification e mercadolivre_reprocess_missed_feeds (api-platform-integration#436). Staging (rc/1.0.87-rc.11) + cherry-pick -x apenas do commit da task; McpMercadoLivreToolsTest 31/31 e McpServerServiceTest 14/14. O gate limita o manifesto a 5 tasks: `tasks` traz a desta RC (436) e `preservedTasks` as já presentes no staging.",
-    "rc15": "QA-fix de api-platform-mcp#230: PHPUnit no CI (php-checks.yml) e extração de McpMercadoLivreWriteTools. Base rc/1.0.87-rc.12 (pin atual do api-community staging e master), não rc.13: a api-community#539 (rc.13, c3po) voltou ao Developer sem agent:qa:accepted/agent:security:accepted e fica fora. rc.14 descartada pelo mesmo motivo."
+    "rc15": "QA-fix de api-platform-mcp#230: PHPUnit no CI (php-checks.yml) e extração de McpMercadoLivreWriteTools. Base rc/1.0.87-rc.12 (pin atual do api-community staging e master), não rc.13: a api-community#539 (rc.13, c3po) voltou ao Developer sem agent:qa:accepted/agent:security:accepted e fica fora. rc.14 descartada pelo mesmo motivo.",
+    "rc16": "Segurança api-platform-mcp#284: escopo de empresas travado no tenant (sem cadeia comercial do super admin) e McpCompanyArgumentGuard nega company_id/provider_id/destination_company_id fora de list_my_companies em toda tool (fail-closed). Base rc/1.0.87-rc.15 (staging atual) + cherry-pick -x só dos 3 commits da task; sem conflito. #289 (seleção OAuth) fica fora: task própria. Gates: developer:done, qa:accepted, security:accepted, design-ux:design-nao-aplicavel."
   },
-  "preserves": "rc/1.0.87-rc.12 (tasks 407, 413, 427-436 de api-platform-integration)",
+  "preserves": "rc/1.0.87-rc.15 (api-platform-mcp#230 + api-platform-integration 407, 413, 427-436)",
   "preservedTasks": [
     407,
     413,
@@ -106,6 +117,8 @@
     432,
     433,
     434,
-    435
+    435,
+    436,
+    230
   ]
 }
