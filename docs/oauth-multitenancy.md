@@ -14,7 +14,7 @@ The API resolves the tenant from the signed authorization code before the multi-
 
 ## Data boundaries
 
-The `users` OAuth authenticator reloads the user in the selected tenant database and derives current roles from `PeopleRoleService`. `list_my_companies` uses `getAccessibleCompaniesForPeople()`, the same scope represented by the front-end company switcher.
+The `users` OAuth authenticator reloads the user in the selected tenant database and derives current roles from `PeopleRoleService`. `list_my_companies` uses `getAccessibleCompaniesForPeople()` (direct person links only), the same scope represented by the front-end company switcher. The super admin no longer widens it to the commercial chain (`getPanelCompanies()` is never used for the operable scope). On the tenant endpoint `/mcp/{tenant}` the scope is also intersected with the tenant company (`McpTenantDomainSubscriber::TENANT_ATTRIBUTE`), fail-closed; every read/write `company_id` is checked against this list (#284).
 
 `sales` and `invoices` invoke their existing `securityFilter` methods after the Bearer user is loaded. `products` have an explicit company filter because the current product service does not enforce one in its `securityFilter`. Results are selected into fixed scalar projections; they do not serialize entities. Documents, free-form invoice/order descriptions, addresses, and contact data are excluded.
 

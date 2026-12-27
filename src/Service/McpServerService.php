@@ -26,12 +26,20 @@ class McpServerService
     public const WRITE_SCOPE = 'mcp:write';
     /** Request attribute set by api-platform-users' OAuthTenantRequestListener for OAuth bearer requests. */
     private const OAUTH_SCOPES_ATTRIBUTE = 'oauth_scopes';
+    /** Arguments that name a ControleOnline company (People id) in tools/call; see companyOutsideScope(). */
+    private const COMPANY_ARGUMENTS = ['company_id', 'provider_id', 'destination_company_id'];
+    /**
+     * Super-admin C3PO monitor tools: their company_id is a C3PO monitor id, not a ControleOnline company,
+     * so the company scope does not apply (the tools check the super admin themselves).
+     */
+    private const EXTERNAL_COMPANY_ID_TOOLS = ['c3po_companies', 'c3po_services', 'c3po_service', 'c3po_incidents'];
 
     public function __construct(
         private readonly bool $readOnly = true,
         private readonly ?McpCompanyScopeProviderInterface $companyScopeProvider = null,
         private readonly ?McpBusinessTools $businessTools = null,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?McpWikiTools $wikiTools = null,
         /** @var iterable<McpToolProviderInterface> */
         #[AutowireIterator('controleonline.mcp_tool_provider')]
         private readonly iterable $toolProviders = [],
@@ -167,13 +175,14 @@ class McpServerService
                 ...($this->businessTools?->canMarketing()
                     ? McpBusinessTools::marketingDefinitions(!$this->isReadOnly())
                     : []),
-                ...$this->providedDefinitions(),
                 ...($this->businessTools?->canAmazon()
                     ? McpBusinessTools::amazonDefinitions(!$this->isReadOnly())
                     : []),
                 ...($this->businessTools?->canShopee()
                     ? McpBusinessTools::shopeeDefinitions(!$this->isReadOnly())
                     : []),
+                ...($this->canUseWiki() ? McpWikiTools::definitions(!$this->isReadOnly()) : []),
+                ...$this->providedDefinitions(),
                 [
                     'name' => 'list_capabilities',
                     'description' => 'Lists current MCP capabilities and write policy.',
@@ -198,6 +207,20 @@ class McpServerService
 
         if ($name === '') {
             throw new \InvalidArgumentException('Tool name is required');
+        }
+
+        $outOfScope = $this->companyOutsideScope((string) $name, $arguments);
+        if ($outOfScope !== null) {
+            return [
+                'content' => [[
+                    'type' => 'text',
+                    'text' => sprintf(
+                        'Company %d is not one of the companies this connection may operate. Use a company_id returned by list_my_companies.',
+                        $outOfScope
+                    ),
+                ]],
+                'isError' => true,
+            ];
         }
 
         $isWriteTool = in_array($name, McpBusinessTools::writeToolNames(), true);
@@ -238,6 +261,16 @@ class McpServerService
             ];
         }
 
+        if (in_array($name, McpWikiTools::NAMES, true)) {
+            // Wiki gateway (app-community#1805): super admin only; writes follow the MCP write policy.
+            if (!$this->canUseWiki()) {
+                throw new \InvalidArgumentException("Unknown tool: {$name}");
+            }
+            if (in_array($name, McpWikiTools::WRITE_NAMES, true) && $this->isReadOnly()) {
+                throw new \InvalidArgumentException('Write operations are disabled');
+            }
+        }
+
         $content = match ($name) {
             'health_check' => [
                 'status' => 'ok',
@@ -255,6 +288,8 @@ class McpServerService
             'mercadolivre_get_order', 'mercadolivre_import_products' => $this->businessTools?->call((string) $name, $arguments)
                 ?? throw new \RuntimeException('Business data tools are not configured'),
             'list_capabilities' => $this->discovery(),
+            McpWikiTools::SEARCH, McpWikiTools::GET, McpWikiTools::LIST, McpWikiTools::EDIT
+                => $this->wikiTools?->call((string) $name, $arguments) ?? throw new \RuntimeException('Wiki tools are not configured'),
             default => (in_array($name, McpBusinessTools::amazonToolNames(), true) && $this->businessTools?->canAmazon())
                 || (in_array($name, McpBusinessTools::shopeeToolNames(), true) && $this->businessTools?->canShopee())
                 ? $this->businessTools->call((string) $name, $arguments)
@@ -355,6 +390,68 @@ class McpServerService
     }
 
     /**
+     * Central company check of every tools/call (api-platform-mcp#284): a company argument outside
+     * list_my_companies (direct links only, locked to the tenant on /mcp/{tenant}) is denied before any
+     * tool runs, so no provider (Trello, integrations, api_* catalog, ...) can widen the scope with its own
+     * access rule (e.g. the commercial chain of canAccessCompany()).
+     *
+     * Company arguments: company_id, provider_id (Mercado Livre api_* tools name the seller company so) and
+     * destination_company_id, at the top level or inside body/payload. Ids may be integers, numeric strings
+     * or /people/{id} IRIs; any other value is denied (fail-closed).
+     *
+     * @param array<string, mixed> $arguments
+     * @return int|null the first company id outside the scope, or null when the call may proceed
+     */
+    private function companyOutsideScope(string $name, array $arguments): ?int
+    {
+        // No scope provider wired (monitor-only apps, unit tests): nothing to compare against.
+        if ($this->companyScopeProvider === null || in_array($name, self::EXTERNAL_COMPANY_ID_TOOLS, true)) {
+            return null;
+        }
+
+        $requested = [];
+        foreach ([$arguments, $arguments['body'] ?? null, $arguments['payload'] ?? null] as $level) {
+            if (!is_array($level)) {
+                continue;
+            }
+            foreach (self::COMPANY_ARGUMENTS as $key) {
+                if (!array_key_exists($key, $level) || $level[$key] === null || $level[$key] === '') {
+                    continue;
+                }
+                $requested[] = self::companyId($level[$key]);
+            }
+        }
+        if ($requested === []) {
+            return null;
+        }
+
+        $allowed = array_map(
+            static fn (array $company): int => (int) $company['id'],
+            $this->companyScopeProvider->listForCurrentUser()
+        );
+        foreach ($requested as $id) {
+            // An unparseable value (0) is never an operable company.
+            if (!in_array($id, $allowed, true)) {
+                return $id;
+            }
+        }
+
+        return null;
+    }
+
+    private static function companyId(mixed $value): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && preg_match('#^(?:/people/)?(\d+)$#', trim($value), $match) === 1) {
+            return (int) $match[1];
+        }
+
+        return 0;
+    }
+
+    /**
      * @return array{resources: list<array<string, mixed>>}
      */
     private function resourcesList(): array
@@ -378,6 +475,18 @@ class McpServerService
     private function isReadOnly(): bool
     {
         return $this->readOnly || !$this->businessTools?->canWrite();
+    }
+
+    /**
+     * The wiki gateway is offered only when configured on the server and to the platform super admin
+     * (app-community#1805); other users do not even see the tools.
+     */
+    private function canUseWiki(): bool
+    {
+        return $this->wikiTools !== null
+            && McpWikiTools::enabled()
+            && $this->companyScopeProvider instanceof McpPlatformAdminAwareInterface
+            && $this->companyScopeProvider->isUnrestricted();
     }
 
     /**
