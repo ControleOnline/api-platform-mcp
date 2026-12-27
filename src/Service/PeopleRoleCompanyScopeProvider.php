@@ -17,12 +17,17 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  *   commercial chain (clients, providers, franchisees, branches) are never operable companies, not even for
  *   the super admin: a client company is only returned by a clients query, with its link type.
  * - On the tenant endpoint `/mcp/{tenant.domain}` the scope is also locked to the tenant company, fail-closed.
+ * - An OAuth token issued with an organization selection (`company_ids` claim, ui-login#85) narrows the scope to
+ *   the ticked companies. Tokens without the claim (legacy grants) keep the scope above.
  *
  * isUnrestricted() still lets the super admin skip the per-module "my companies" security filter; the company
  * scope below always applies.
  */
 final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInterface, McpPlatformAdminAwareInterface
 {
+    /** Set by api-platform-users OAuthAccessTokenAuthenticator from the signed `company_ids` claim. */
+    public const OAUTH_COMPANY_IDS_ATTRIBUTE = 'oauth_company_ids';
+
     public function __construct(
         private readonly PeopleRoleService $peopleRoleService,
         private readonly ?TokenStorageInterface $tokens = null,
@@ -60,12 +65,20 @@ final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInt
             }
         }
 
+        $selectedCompanyIds = $this->oauthSelectedCompanyIds();
+        if ($selectedCompanyIds === []) {
+            return [];
+        }
+
         $companies = [];
         foreach ($source as $company) {
             if (!$company instanceof People || $company->getId() === null) {
                 continue;
             }
             if ($tenantCompanyId !== null && (int) $company->getId() !== $tenantCompanyId) {
+                continue;
+            }
+            if ($selectedCompanyIds !== null && !in_array((int) $company->getId(), $selectedCompanyIds, true)) {
                 continue;
             }
 
@@ -77,6 +90,34 @@ final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInt
         }
 
         return $companies;
+    }
+
+    /**
+     * Organizations ticked on the OAuth consent. Null = no selection (legacy token, API token, chat app);
+     * an empty list = malformed selection, which denies every company (fail-closed).
+     *
+     * @return list<int>|null
+     */
+    private function oauthSelectedCompanyIds(): ?array
+    {
+        $request = $this->requestStack?->getMainRequest();
+        if ($request === null || !$request->attributes->has(self::OAUTH_COMPANY_IDS_ATTRIBUTE)) {
+            return null;
+        }
+
+        $value = $request->attributes->get(self::OAUTH_COMPANY_IDS_ATTRIBUTE);
+        if (!is_array($value)) {
+            return [];
+        }
+        $ids = [];
+        foreach ($value as $id) {
+            if (!is_int($id) || $id < 1) {
+                return [];
+            }
+            $ids[] = $id;
+        }
+
+        return $ids;
     }
 
     private function isTenantEndpoint(): bool
