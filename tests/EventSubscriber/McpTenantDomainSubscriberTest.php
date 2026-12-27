@@ -27,6 +27,7 @@ final class McpTenantDomainSubscriberTest extends TestCase
 
         self::assertSame('app.controleonline.com', $request->headers->get('app-domain'));
         self::assertSame('app.controleonline.com', $request->attributes->get('app-domain'));
+        self::assertSame('app.controleonline.com', $request->attributes->get(McpTenantDomainSubscriber::TENANT_ATTRIBUTE));
     }
 
     public function testBareMcpPathUsesMainDomain(): void
@@ -39,6 +40,7 @@ final class McpTenantDomainSubscriberTest extends TestCase
         (new McpTenantDomainSubscriber($domain))->applyTenantDomain($this->event($request));
 
         self::assertSame('api.controleonline.com', $request->headers->get('app-domain'));
+        self::assertFalse($request->attributes->has(McpTenantDomainSubscriber::TENANT_ATTRIBUTE));
     }
 
     public function testDoesNotChangeNonMcpOrSubRequests(): void
