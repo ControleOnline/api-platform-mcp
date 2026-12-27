@@ -54,16 +54,92 @@ final class McpGithubToolsTest extends TestCase
             if ($method === 'GET') {
                 return ['status' => 200, 'body' => []];
             }
+            if ($path === '/graphql') {
+                return self::board($payload);
+            }
             $request = [$method, $path, $payload];
 
-            return ['status' => 201, 'body' => ['number' => 1790, 'html_url' => 'https://github.com/ControleOnline/ui-crm/issues/1790']];
+            return ['status' => 201, 'body' => ['number' => 1790, 'node_id' => 'I_1790', 'html_url' => 'https://github.com/ControleOnline/ui-crm/issues/1790']];
         });
 
         $result = $tools->call(McpGithubTools::CREATE, ['repository' => 'ui-crm', 'title' => 'Botão', 'body' => '- a.\n- b.', 'confirm' => true], true);
 
-        self::assertSame('OK: issue #1790 created: https://github.com/ControleOnline/ui-crm/issues/1790', $result);
+        self::assertSame('OK: issue #1790 created: https://github.com/ControleOnline/ui-crm/issues/1790. Added to the board "Controle Online" in Backlog.', $result);
         self::assertSame(['POST', '/repos/ControleOnline/ui-crm/issues'], [$request[0], $request[1]]);
         self::assertStringStartsWith("- a.\n- b.\n\n---\nAberta por Luiz pelo MCP", $request[2]['body']);
+    }
+
+    /** api-platform-mcp#170: the created issue goes to Project 1 "Controle Online" with Status = Backlog. */
+    public function testCreatedIssueIsAddedToTheBoardInBacklog(): void
+    {
+        $graphql = [];
+        $tools = $this->tools(function (string $method, string $path, array $payload) use (&$graphql) {
+            if ($method === 'GET') {
+                return ['status' => 200, 'body' => []];
+            }
+            if ($path === '/graphql') {
+                $graphql[] = $payload;
+
+                return self::board($payload);
+            }
+
+            return ['status' => 201, 'body' => ['number' => 1875, 'node_id' => 'I_1875', 'html_url' => 'u']];
+        });
+
+        $result = $tools->call(McpGithubTools::CREATE, ['title' => 'Erro', 'body' => 'D', 'confirm' => true], true);
+
+        self::assertStringEndsWith('Added to the board "Controle Online" in Backlog.', $result);
+        self::assertCount(3, $graphql);
+        self::assertSame(['org' => 'ControleOnline', 'number' => 1, 'field' => 'Status'], $graphql[0]['variables']);
+        self::assertStringContainsString('addProjectV2ItemById', $graphql[1]['query']);
+        self::assertSame(['project' => 'PVT_1', 'content' => 'I_1875'], $graphql[1]['variables']);
+        self::assertStringContainsString('updateProjectV2ItemFieldValue', $graphql[2]['query']);
+        self::assertSame(['project' => 'PVT_1', 'item' => 'PVTI_1', 'field' => 'F_STATUS', 'option' => 'O_BACKLOG'], $graphql[2]['variables']);
+    }
+
+    public function testBoardFailureIsReportedAndTheIssueIsKept(): void
+    {
+        $posts = 0;
+        $tools = $this->tools(function (string $method, string $path) use (&$posts) {
+            if ($method === 'GET') {
+                return ['status' => 200, 'body' => []];
+            }
+            if ($path === '/graphql') {
+                return ['status' => 200, 'body' => ['data' => null, 'errors' => [['message' => 'Resource not accessible by integration']]]];
+            }
+            $posts++;
+
+            return ['status' => 201, 'body' => ['number' => 1876, 'node_id' => 'I_1876', 'html_url' => 'https://github.com/ControleOnline/app-community/issues/1876']];
+        });
+
+        $result = $tools->call(McpGithubTools::CREATE, ['title' => 'Erro', 'body' => 'D', 'confirm' => true], true);
+
+        self::assertSame(1, $posts);
+        self::assertStringStartsWith('OK: issue #1876 created: https://github.com/ControleOnline/app-community/issues/1876. WARNING: the issue was NOT added', $result);
+        self::assertStringContainsString('Resource not accessible by integration', $result);
+        self::assertStringContainsString('added to the board by hand', $result);
+    }
+
+    public function testMissingBacklogOptionIsReportedWithoutAddingTheItem(): void
+    {
+        $graphql = 0;
+        $tools = $this->tools(function (string $method, string $path, array $payload) use (&$graphql) {
+            if ($path === '/graphql') {
+                $graphql++;
+                $board = self::board($payload);
+                $board['body']['data']['organization']['projectV2']['field']['options'] = [['id' => 'O_READY', 'name' => 'Ready']];
+
+                return $board;
+            }
+
+            return $method === 'GET' ? ['status' => 200, 'body' => []] : ['status' => 201, 'body' => ['number' => 7, 'node_id' => 'I_7', 'html_url' => 'u']];
+        });
+
+        $result = $tools->call(McpGithubTools::CREATE, ['title' => 'Erro', 'body' => 'D', 'confirm' => true], true);
+
+        self::assertStringContainsString('WARNING: the issue was NOT added', $result);
+        self::assertStringContainsString('"Backlog" was not found', $result);
+        self::assertSame(1, $graphql);
     }
 
     public function testSameIssueIsNotCreatedTwice(): void
@@ -144,6 +220,24 @@ final class McpGithubToolsTest extends TestCase
         unset($_SERVER['GITHUB_ISSUES_TOKEN']);
         putenv('GITHUB_ISSUES_TOKEN');
         self::assertSame([], $this->tools(fn () => [])->definitions(true));
+    }
+
+    /**
+     * Fake GitHub GraphQL of Project 1 "Controle Online".
+     *
+     * @param array<string, mixed> $payload
+     * @return array{status: int, body: array<mixed>}
+     */
+    private static function board(array $payload): array
+    {
+        $query = (string) ($payload['query'] ?? '');
+
+        return ['status' => 200, 'body' => ['data' => match (true) {
+            str_contains($query, 'addProjectV2ItemById') => ['addProjectV2ItemById' => ['item' => ['id' => 'PVTI_1']]],
+            str_contains($query, 'updateProjectV2ItemFieldValue') => ['updateProjectV2ItemFieldValue' => ['projectV2Item' => ['id' => 'PVTI_1']]],
+            default => ['organization' => ['projectV2' => ['id' => 'PVT_1', 'field' => ['id' => 'F_STATUS',
+                'options' => [['id' => 'O_READY', 'name' => 'Ready'], ['id' => 'O_BACKLOG', 'name' => 'Backlog']]]]]],
+        }]];
     }
 
     private function tools(callable $http, bool $superAdmin = true): McpGithubTools

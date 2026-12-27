@@ -73,6 +73,11 @@ services:
         autowire: true
         autoconfigure: true
 
+    # MediaWiki gateway (app-community#1805): credentials come from MEDIAWIKI_* env vars on the server.
+    ControleOnline\Service\McpWikiTools:
+        arguments:
+            $http: null
+
     ControleOnline\Service\McpCompanyScopeProviderInterface:
         alias: ControleOnline\Service\PeopleRoleCompanyScopeProvider
 
@@ -198,6 +203,14 @@ services:
         arguments:
             $dispatch: null
             $apiWriteEnabled: '%controleonline.mcp.api_write_enabled%'
+
+    # C3PO monitor (api-community#539); C3PO_API_URL / C3PO_API_KEY only on the server
+    ControleOnline\Service\McpC3poTools:
+        autowire: true
+        autoconfigure: false
+        tags: ['controleonline.mcp_tool_provider']
+        arguments:
+            $http: null
 
     ControleOnline\Service\McpChatQueue:
         autowire: true

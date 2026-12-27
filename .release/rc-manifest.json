@@ -1,27 +1,18 @@
 {
-  "version": "1.0.86",
+  "version": "1.0.82",
   "rc": 1,
-  "branch": "rc/1.0.86-rc.1",
-  "baseMaster": "044fffaea6f79ef1bff6a71ffac2fd119aeb0db3",
-  "baseTag": "v1.0.85",
+  "branch": "rc/1.0.82-rc.1",
+  "baseMaster": "e6eac95697508e1572ee1d62f00e72faf584e869",
+  "baseTag": "v1.0.81",
   "tasks": [
-    518
+    237
   ],
-  "taskRepositories": {
-    "518": "ControleOnline/api-community"
-  },
+  "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "9184cde38d24aeeff5990dc6c4e5c1d2ef820bff"
+    "ControleOnline/api-platform-mcp": "dca19bf26aa04c776bc206ac159db47901b660a8"
   },
-  "integration": [
-    {
-      "task": 518,
-      "source": "task-206 @19de457 (b4c5cb2)",
-      "result": "9184cde38d24aeeff5990dc6c4e5c1d2ef820bff"
-    }
-  ],
   "validation": {
-    "rc1": "Single-task mcp RC on master v1.0.85: clean cherry-pick of b4c5cb2 (per-step latency log, api-community#518; QA and Security accepted). php -l clean; McpChatLatencyTest runs inside api-community (standalone module lacks Symfony deps)."
+    "rc1": "mercadolivre_create_item aceita family_name sem title e remove title com family_name (user product MLB3843). PR #238 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 14/14. Delta task-237 cherry-picked sobre master."
   }
 }

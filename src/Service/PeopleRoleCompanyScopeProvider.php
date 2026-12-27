@@ -21,7 +21,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * isUnrestricted() still lets the super admin skip the per-module "my companies" security filter; the company
  * scope below always applies.
  */
-final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInterface
+final class PeopleRoleCompanyScopeProvider implements McpCompanyScopeProviderInterface, McpPlatformAdminAwareInterface
 {
     public function __construct(
         private readonly PeopleRoleService $peopleRoleService,

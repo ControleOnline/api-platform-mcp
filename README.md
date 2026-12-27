@@ -61,6 +61,8 @@ O fluxo usa `cache.app` e o `lock.factory` da Symfony para consumir cada código
 
 Mais detalhes: [fluxo OAuth e isolamento por tenant](docs/oauth-multitenancy.md).
 
+Cada endpoint da API vira tool do MCP, com `api_list` (REST automático, controllers custom por allowlist): [docs/mcp-api-tools.md](docs/mcp-api-tools.md) (api-community#549).
+
 ## Instalacao
 
 [Instalacao na wiki](https://github.com/ControleOnline/api-platform-mcp/wiki/Instalacao)
