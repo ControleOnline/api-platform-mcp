@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace ControleOnline\Mcp\Tests\Service;
 
+use ControleOnline\Entity\Integration;
 use ControleOnline\Entity\People;
 use ControleOnline\Entity\Task;
 use ControleOnline\Service\McpChatLlmClient;
 use ControleOnline\Service\McpChatPrompts;
 use ControleOnline\Service\McpChatProviderConfig;
+use ControleOnline\Service\McpChatProviderUnavailableException;
 use ControleOnline\Service\McpChatQueue;
+use ControleOnline\Service\McpChatRetryLaterException;
 use ControleOnline\Service\McpChatService;
 use ControleOnline\Service\McpChatTickets;
 use ControleOnline\Service\McpChatToolbox;
@@ -77,12 +80,45 @@ final class McpChatResponsibleTest extends TestCase
         self::assertSame(self::PICKED, $task->getTaskFor()?->getId());
     }
 
+    /** @return iterable<string, array{string, ?int, int, ?string, ?int}> type, responsible before, retry, AI after, responsible after */
+    public static function failures(): iterable
+    {
+        $last = McpChatService::PROVIDER_RETRIES;
+        yield 'opportunity goes back to its salesman' => ['relationship', self::ATTENDANT, $last, null, self::ATTENDANT];
+        yield 'opportunity without one: the rule finds the salesman of the client' => ['relationship', null, $last, null, self::PICKED];
+        yield 'support: the rule picks' => ['support', null, $last, null, self::PICKED];
+        yield 'still retrying: the AI keeps it' => ['support', null, 0, 'auto', null];
+        yield 'contact in triage has no team yet' => ['ia', null, $last, 'auto', null];
+    }
+
+    #[DataProvider('failures')]
+    public function testAiThatCannotAnswerGivesTheRequestToAPerson(string $type, ?int $before, int $retry, ?string $ai, ?int $after): void
+    {
+        $task = $this->task($type, $before ? $this->people($before) : null);
+        $task->setAiAgent('auto');
+        $integration = $this->createStub(Integration::class);
+        $integration->method('getBody')->willReturn((string) json_encode(['task_id' => 113, 'interaction_id' => 0, 'company_id' => self::COMPANY]));
+        $integration->method('getRetry')->willReturn($retry);
+        try {
+            $this->service($task, $this->people(27))->integrate($integration);
+        } catch (McpChatRetryLaterException) {
+        }
+
+        self::assertSame($ai, $task->getAiAgent());
+        self::assertSame($after, $task->getTaskFor()?->getId());
+    }
+
     private function service(Task $task, People $me, bool $mayAnswer = true): McpChatService
     {
         $em = $this->createStub(EntityManagerInterface::class);
         $em->method('getRepository')->willReturnCallback(function (string $class) use ($task) {
             $repository = $this->createStub(EntityRepository::class);
-            $repository->method('find')->willReturn($class === Task::class ? $task : $task->getProvider());
+            $repository->method('find')->willReturn(match ($class) {
+                Task::class => $task,
+                People::class => $task->getProvider(),
+                default => null,
+            });
+            $repository->method('findBy')->willReturn([]);
 
             return $repository;
         });
@@ -91,7 +127,10 @@ final class McpChatResponsibleTest extends TestCase
         $user->method('getPeople')->willReturn($me);
         $security->method('getUser')->willReturn($user);
         $providers = $this->createStub(McpChatProviderConfig::class);
-        $providers->method('resolve')->willReturn(['provider' => 'x']);
+        $providers->method('resolve')->willReturn(['gemini', []]);
+        $providers->method('candidates')->willReturn([['gemini', []]]);
+        $llm = $this->createStub(McpChatLlmClient::class);
+        $llm->method('run')->willThrowException(new McpChatProviderUnavailableException('HTTP 503'));
         $scope = $this->createStub(McpCompanyScopeProviderInterface::class);
         $scope->method('listForCurrentUser')->willReturn([['id' => self::COMPANY]]);
 
@@ -99,7 +138,7 @@ final class McpChatResponsibleTest extends TestCase
             $em,
             $security,
             $providers,
-            $this->createStub(McpChatLlmClient::class),
+            $llm,
             $this->toolbox($mayAnswer),
             new McpChatPrompts(),
             $this->createStub(McpChatTickets::class),

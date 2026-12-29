@@ -508,6 +508,9 @@ class McpChatService
                     ? 'Não consegui responder agora. Tente novamente em instantes.'
                     : '[Interno] Falha na resposta automática: ' . mb_substr($e->getMessage(), 0, 300));
             }
+            if ($channel === McpChatToolbox::CHANNEL_CUSTOMER) {
+                $this->giveToPerson($task, $company);
+            }
             $this->notify($company, $task, $device, [
                 'status' => 'error',
                 'interaction_id' => $note?->getId(),
@@ -555,6 +558,22 @@ class McpChatService
             $this->em->flush();
         } catch (\Throwable $hold) {
             $this->logger?->error('McpChat hold message failed: ' . $hold->getMessage(), ['task' => $task->getId()]);
+        }
+    }
+
+    /**
+     * The AI could not answer for good: the request goes to a person (the salesman of an opportunity, else the
+     * distribution rule), who is warned by the hand-over note. A contact still in triage has no team yet: it stays.
+     */
+    private function giveToPerson(Task $task, People $company): void
+    {
+        if (!$task->getAiAgent() || !in_array($task->getType(), ['support', 'relationship'], true)) {
+            return;
+        }
+        try {
+            $this->toolbox->handoff($task, $company, ['summary' => 'A IA não conseguiu responder ao cliente.']);
+        } catch (\Throwable $e) {
+            $this->logger?->error('McpChat could not give the request to a person: ' . $e->getMessage(), ['task' => $task->getId()]);
         }
     }
 
