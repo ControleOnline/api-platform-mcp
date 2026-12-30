@@ -329,7 +329,8 @@ class McpChatToolbox
      * Hands the conversation to humans: ia -> relationship|support; the AI is unassigned.
      * Used by the AI tool and when an employee takes over.
      */
-    public function handoff(Task $task, People $company, array $args): string
+    /** @param ?People $takenBy the employee who took it over; null when the AI hands it to the team */
+    public function handoff(Task $task, People $company, array $args, ?People $takenBy = null): string
     {
         $type = strtolower(trim((string) ($args['type'] ?? '')));
         if ($type === '' && in_array($task->getType(), self::HANDOFF_TYPES, true)) {
@@ -348,6 +349,11 @@ class McpChatToolbox
         // Weekly AI review (app-community#1818): the conversation went to a person at least once.
         if (method_exists($task, 'markHumanHandoff')) {
             $task->markHumanHandoff();
+        }
+        // Who takes it over is the responsible (an opportunity that already has a salesman keeps them).
+        if ($takenBy && (!$task->getTaskFor() || $type !== 'relationship')
+            && $this->ticketRules?->isResponder($company, $type, $takenBy)) {
+            $task->setTaskFor($takenBy);
         }
         // AI first: the request had no responsible person while the AI attended; now the rule picks one.
         if (!$task->getTaskFor() && $this->ticketRules) {
