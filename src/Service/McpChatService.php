@@ -223,6 +223,11 @@ class McpChatService
             throw new \InvalidArgumentException('AI provider not configured or disabled for this company');
         }
         $task->setAiAgent($provider ?: 'auto');
+        // The AI is the responsible now (Luiz Kim, 29/12): the attendant leaves and hears nothing until someone takes
+        // it over. An opportunity keeps its salesman, who only sees his own in the CRM app.
+        if ($task->getType() !== 'relationship') {
+            $task->setTaskFor(null);
+        }
         $this->tickets->addCustomerContacts($task);
         $instructions = trim((string) $instructions);
         $this->toolbox->note($task, $this->currentPeople(), '[Instruções para a IA] ' . ($instructions !== '' ? $instructions : 'Fazer o primeiro contato.'));
@@ -232,7 +237,8 @@ class McpChatService
     }
 
     /**
-     * An employee takes a ticket from the AI (optionally moving ia -> relationship|support).
+     * An employee takes a ticket from the AI (optionally moving ia -> relationship|support) and becomes its
+     * responsible, when they may answer that context.
      *
      * @return array{task_id: int, type: string}
      */
@@ -243,7 +249,7 @@ class McpChatService
         $this->toolbox->handoff($task, $company, [
             'type' => $type,
             'summary' => 'Assumido por ' . trim((string) $this->currentPeople()->getName()),
-        ]);
+        ], $this->currentPeople());
         $this->notify($company, $task, null, ['status' => 'done', 'handoff' => $task->getType()]);
 
         return ['task_id' => (int) $task->getId(), 'type' => (string) $task->getType()];
@@ -502,6 +508,9 @@ class McpChatService
                     ? 'Não consegui responder agora. Tente novamente em instantes.'
                     : '[Interno] Falha na resposta automática: ' . mb_substr($e->getMessage(), 0, 300));
             }
+            if ($channel === McpChatToolbox::CHANNEL_CUSTOMER) {
+                $this->giveToPerson($task, $company);
+            }
             $this->notify($company, $task, $device, [
                 'status' => 'error',
                 'interaction_id' => $note?->getId(),
@@ -549,6 +558,22 @@ class McpChatService
             $this->em->flush();
         } catch (\Throwable $hold) {
             $this->logger?->error('McpChat hold message failed: ' . $hold->getMessage(), ['task' => $task->getId()]);
+        }
+    }
+
+    /**
+     * The AI could not answer for good: the request goes to a person (the salesman of an opportunity, else the
+     * distribution rule), who is warned by the hand-over note. A contact still in triage has no team yet: it stays.
+     */
+    private function giveToPerson(Task $task, People $company): void
+    {
+        if (!$task->getAiAgent() || !in_array($task->getType(), ['support', 'relationship'], true)) {
+            return;
+        }
+        try {
+            $this->toolbox->handoff($task, $company, ['summary' => 'A IA não conseguiu responder ao cliente.']);
+        } catch (\Throwable $e) {
+            $this->logger?->error('McpChat could not give the request to a person: ' . $e->getMessage(), ['task' => $task->getId()]);
         }
     }
 
