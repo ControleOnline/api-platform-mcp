@@ -54,7 +54,15 @@ final class GatewayControllerTest extends TestCase
 
     public function testTokenRevokedDuringTheSessionIsA401(): void
     {
-        self::assertSame(401, $this->send(self::READ, self::token(), [self::catalog(), new MockResponse('{}', ['http_code' => 401])])->getStatusCode());
+        self::assertSame(401, $this->send(self::READ, self::token(), [self::catalog(), new MockResponse('{}', ['http_code' => 401]), new MockResponse('{}', ['http_code' => 401])])->getStatusCode());
+    }
+
+    public function testDisconnectedIntegrationIsNotASignInProblem(): void
+    {
+        $response = $this->send(self::READ, self::token(), [self::catalog(), new MockResponse('{"error":"not_connected"}', ['http_code' => 401]), self::catalog()]);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('not_connected', (string) $response->getContent());
     }
 
     public function testApiOutageIsNotASignInProblem(): void
