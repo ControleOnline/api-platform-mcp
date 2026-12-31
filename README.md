@@ -6,6 +6,12 @@ Integração do [Model Context Protocol (MCP)](https://modelcontextprotocol.io/)
 
 Expõe o endpoint HTTP `/mcp` para agentes de IA (LLMs) consultarem dados e, quando a aplicação registra um provider de escrita autorizado, criarem operações de negócio limitadas.
 
+## Gateway: o MCP como serviço próprio (api-community#1144)
+
+`src/Gateway` + `config/gateway` são o MCP fora da API, usado pelo `api-mcp`: só o protocolo, sem entidades nem banco. Tem uma ferramenta, `api` (`search` → `describe` → `read`/`write`), montada com o `GET /api-catalog` da API e executada por HTTP com o token do próprio usuário. Com `MCP_SPLIT_WRITE_TOOL=1` as escritas ficam numa segunda ferramenta, `api_write`. Operação nova entra pela API, no módulo dono (`ApiCatalogContributorInterface`, no common).
+
+O restante deste documento descreve o `/mcp` que ainda roda dentro da API.
+
 ## Escopo atual
 
 - Transporte HTTP em `/mcp`

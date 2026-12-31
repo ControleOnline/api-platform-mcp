@@ -1,0 +1,10 @@
+# Imported only by the MCP service (api-community#1144), never by the API.
+mcp_gateway:
+    path: /
+    controller: ControleOnline\Gateway\GatewayController::mcp
+    methods: [GET, POST, OPTIONS]
+
+mcp_gateway_metadata:
+    path: /.well-known/oauth-protected-resource
+    controller: ControleOnline\Gateway\GatewayController::metadata
+    methods: [GET]
