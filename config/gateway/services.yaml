@@ -1,0 +1,37 @@
+# MCP as a protocol layer over the API (api-community#1144). Not loaded by the API, which has config/services.
+#
+# MCP_API_URL                 base URL of the API
+# OAUTH_RESOURCE              this service, as in the "aud" of its tokens
+# OAUTH_AUTHORIZATION_SERVER  where users sign in
+# MCP_SPLIT_WRITE_TOOL        1: writes in a second tool, api_write (default: one tool, api)
+parameters:
+    mcp.split_writes: false
+
+services:
+    _defaults:
+        autowire: true
+
+    ControleOnline\Gateway\ApiClient:
+        arguments:
+            $apiUrl: '%env(MCP_API_URL)%'
+
+    ControleOnline\Gateway\CatalogReader:
+        arguments:
+            $cache: '@cache.app'
+
+    ControleOnline\Gateway\AccessToken:
+        arguments:
+            $resource: '%env(OAUTH_RESOURCE)%'
+
+    ControleOnline\Gateway\ApiTool:
+        arguments:
+            $request: !closure ['@ControleOnline\Gateway\ApiClient', 'request']
+            $splitWrites: '%env(bool:default:mcp.split_writes:MCP_SPLIT_WRITE_TOOL)%'
+
+    ControleOnline\Gateway\McpProtocol: ~
+
+    ControleOnline\Gateway\GatewayController:
+        arguments:
+            $resource: '%env(OAUTH_RESOURCE)%'
+            $authorizationServer: '%env(OAUTH_AUTHORIZATION_SERVER)%'
+        tags: ['controller.service_arguments']
