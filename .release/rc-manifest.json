@@ -1,24 +1,24 @@
 {
-  "version": "1.0.88",
+  "version": "1.0.89",
   "rc": 1,
-  "branch": "rc/1.0.88-rc.1",
-  "baseMaster": "1512970570b88cdc3373f484e3e18a8916782ffc",
+  "branch": "rc/1.0.89-rc.1",
+  "baseMaster": "f5123b5b30767500a4b821ce0ada253e9ac274df",
   "tasks": [
-    294
+    1144
   ],
   "coveredIssues": [
-    "ControleOnline/api-platform-mcp#294"
+    "ControleOnline/api-community#1144"
   ],
-  "taskRepository": "ControleOnline/api-platform-mcp",
+  "taskRepository": "ControleOnline/api-community",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "415413e2fdb40d6320325b444090c6e5db90db8a"
+    "ControleOnline/api-platform-mcp": "f5123b5b30767500a4b821ce0ada253e9ac274df"
   },
   "sources": {
-    "task-294": [
-      "02751b90791905c59bc96b48eed961c90bfa3608",
-      "3f42355055562dd510b637e5ec49a168520a163a"
+    "task-1144": [
+      "1f79bd4",
+      "b6ee3e8"
     ]
   },
-  "validation": "master 1.0.87-rc.16 + cherry-pick -x só dos commits da task #294 (PR #295), sem conflito. McpChatResponsibleTest 13/13 e testes vizinhos do chat passaram localmente."
+  "validation": "master + cherry-pick -x só dos commits da task #1144. Testado junto com as outras RCs da task no kernel da API: catálogo, acesso e recusas. Aguardando autorização de produção. O commit do composer.lock ficou fora: o master não versiona esse arquivo."
 }
