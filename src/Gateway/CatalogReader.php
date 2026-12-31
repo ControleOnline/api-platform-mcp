@@ -14,6 +14,9 @@ use Symfony\Component\HttpFoundation\RequestStack;
  */
 final class CatalogReader
 {
+    /** Set on the MCP request when the API refuses its token, so the answer is a 401 and the client signs in again. */
+    public const REJECTED_ATTRIBUTE = 'mcp_token_rejected';
+
     public function __construct(
         private readonly ApiClient $api,
         private readonly CacheItemPoolInterface $cache,
@@ -23,15 +26,19 @@ final class CatalogReader
     }
 
     /** @return array{areas: array<string, string>, operations: list<array<string, mixed>>} */
-    public function catalog(): array
+    public function catalog(bool $fresh = false): array
     {
-        $token = (string) $this->requestStack->getMainRequest()?->headers->get('Authorization');
+        $request = $this->requestStack->getMainRequest();
+        $token = (string) $request?->headers->get('Authorization');
         $item = $this->cache->getItem('mcp_catalog_' . hash('sha256', $token));
-        if ($item->isHit()) {
+        if (!$fresh && $item->isHit()) {
             return $item->get();
         }
 
         $response = $this->api->request('GET', '/api-catalog');
+        if ($response['status'] === 401) {
+            $request?->attributes->set(self::REJECTED_ATTRIBUTE, true);
+        }
         $body = $response['body'];
         if ($response['status'] !== 200 || !is_array($body) || !is_array($body['operations'] ?? null)) {
             throw new \RuntimeException("The API answered {$response['status']} to GET /api-catalog", $response['status']);

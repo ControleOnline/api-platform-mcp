@@ -21,7 +21,7 @@ final class ApiError
             'status' => $status,
             'api_error' => $error,
             'hint' => match (true) {
-                $status === 401 => 'The sign-in expired: the user must reconnect the connector.',
+                $status === 401 => 'The integration used by this operation is not connected, or its connection expired: the user must connect it in the system.',
                 $status === 403 => 'The user has no permission for this, or the company is not one of GET /my-companies. Do not retry.',
                 $status === 404 => 'Not found: check the id with a listing.',
                 $status === 429 => 'Too many calls: wait before trying again.',

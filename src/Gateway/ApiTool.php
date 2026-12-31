@@ -167,6 +167,10 @@ final class ApiTool
         $body = in_array($operation['method'], ['POST', 'PUT', 'PATCH'], true) ? (array) ($arguments['body'] ?? []) : null;
 
         $response = ($this->request)($operation['method'], $path, $query, $body);
+        if ($response['status'] === 401) {
+            // Either the token ended or the endpoint says 401 about its own integration; the catalog tells which.
+            $this->reader->catalog(true);
+        }
         if ($response['status'] >= 300) {
             throw new \InvalidArgumentException(ApiError::explain($response['status'], $response['body']));
         }
