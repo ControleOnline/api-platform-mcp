@@ -15,9 +15,6 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  */
 final class ApiClient
 {
-    /** Set on the MCP request when the API refuses its token, so the answer is a 401 and the client signs in again. */
-    public const REJECTED_ATTRIBUTE = 'mcp_token_rejected';
-
     public function __construct(
         private readonly HttpClientInterface $http,
         private readonly RequestStack $requestStack,
@@ -54,9 +51,6 @@ final class ApiClient
         $url = rtrim($this->apiUrl, '/') . $path . ($query === [] ? '' : '?' . http_build_query(self::textBooleans($query)));
         $response = $this->http->request($method, $url, $options + ['headers' => $headers]);
         $status = $response->getStatusCode();
-        if ($status === 401) {
-            $current?->attributes->set(self::REJECTED_ATTRIBUTE, true);
-        }
         $raw = $response->getContent(false);
         $decoded = json_decode($raw, true);
 

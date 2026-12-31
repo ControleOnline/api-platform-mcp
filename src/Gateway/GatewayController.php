@@ -67,7 +67,7 @@ final class GatewayController
         }
 
         $answer = $this->protocol->handle($payload, $mayWrite);
-        if ($request->attributes->has(ApiClient::REJECTED_ATTRIBUTE)) {
+        if ($request->attributes->has(CatalogReader::REJECTED_ATTRIBUTE)) {
             return $this->unauthorized();
         }
 
@@ -89,7 +89,7 @@ final class GatewayController
 
     private function refused(Request $request, \Throwable $exception): Response
     {
-        if ($request->attributes->has(ApiClient::REJECTED_ATTRIBUTE)) {
+        if ($request->attributes->has(CatalogReader::REJECTED_ATTRIBUTE)) {
             return $this->unauthorized();
         }
         if ($exception->getCode() === Response::HTTP_FORBIDDEN) {
