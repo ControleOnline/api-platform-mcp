@@ -56,6 +56,9 @@ interface McpMercadoLivreProviderInterface
      */
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array;
 
+    /** Removes the listing automation (DELETE /pricing-automation/items/{id}/automation), reporting before/after and logging it. */
+    public function removePricingAutomation(int $companyId, string $itemId): array;
+
     /**
      * Competition of a catalog listing: GET /items/{id}/price_to_win (status winning | competing | sharing_first_place,
      * price to win, best competitor, opportunity conditions) and, with $withOffers, the offers of the catalog product.

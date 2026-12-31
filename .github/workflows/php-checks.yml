@@ -44,6 +44,8 @@ jobs:
             tests/Controller/McpControllerRouteTest.php \
             tests/EventSubscriber/McpTenantDomainSubscriberTest.php \
             tests/Service/ApiPlatformMcpApiCatalogTest.php \
+            tests/Gateway/ApiToolTest.php \
+            tests/Gateway/GatewayControllerTest.php \
             tests/Service/McpAmazonToolsTest.php \
             tests/Service/McpApiRequestDispatcherTest.php \
             tests/Service/McpApiToolsTest.php \
