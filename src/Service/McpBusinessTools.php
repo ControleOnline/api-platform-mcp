@@ -19,7 +19,7 @@ final class McpBusinessTools
         'mercadolivre_import_orders', 'mercadolivre_import_products',
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
-        'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
+        'mercadolivre_set_pricing_automation', 'mercadolivre_remove_pricing_automation', 'mercadolivre_optin_catalog_listing',
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
         'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
@@ -165,6 +165,13 @@ final class McpBusinessTools
                     'max_price' => ['type' => 'number', 'exclusiveMinimum' => 0],
                     'rule_id' => ['type' => 'string', 'enum' => ['INT', 'INT_EXT'], 'description' => 'Optional; defaults to the current rule or the best one offered.'],
                 ], 'required' => ['company_id', 'item_id', 'min_price'], 'additionalProperties' => false]];
+            // PAUSED is set by Mercado Livre itself (promotion, competitors, inactive item); removing is the only
+            // manual stop action, so there is no pause tool (api-platform-integration#427).
+            $definitions[] = ['name' => 'mercadolivre_remove_pricing_automation',
+                'description' => 'Removes the Mercado Livre price automation of a listing (DELETE /pricing-automation/items/{item}/automation): the listing stops following the minimum/maximum range and keeps its current price. There is no manual pause: PAUSED is a state Mercado Livre sets on its own. Requires confirm=true. Nothing is sent when the listing has no automation. The answer carries before and after, and the change is logged. Read mercadolivre_get_pricing_automation first. Requires the mcp:write scope.',
+                'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
+                    'confirm' => ['type' => 'boolean', 'description' => 'Must be true: the seller confirmed removing the automation.'],
+                ], 'required' => ['company_id', 'item_id', 'confirm'], 'additionalProperties' => false]];
             $definitions[] = ['name' => 'mercadolivre_optin_catalog_listing',
                 'description' => 'Opts a traditional Mercado Livre listing into the catalog (POST /items/catalog_listings with item_id, catalog_product_id and, for listings with variations, variation_id: one call per variation). It only sends when the eligibility read right before says READY_FOR_OPTIN, reads again after, answers with before and after (and the new catalog item id) and logs the change. catalog_product_id must be the catalog product whose datasheet matches what is being sold: the seller confirms it. It changes no price. Read mercadolivre_get_catalog_eligibility first. Requires the mcp:write scope.',
                 'inputSchema' => ['type' => 'object', 'properties' => $company + $itemId + [
@@ -519,6 +526,7 @@ final class McpBusinessTools
             'mercadolivre_optin_catalog_listing' => $this->mercadoLivreOptInCatalogListing($arguments),
             'mercadolivre_get_pricing_automation' => $this->mercadoLivreResource($arguments, 'item_id', fn (int $id, string $key): array => $this->mercadoLivre()->getPricingAutomation($id, $this->mercadoLivreId($key, 'item_id'))),
             'mercadolivre_set_pricing_automation' => $this->mercadoLivreSetPricingAutomation($arguments),
+            'mercadolivre_remove_pricing_automation' => $this->mercadoLivreRemovePricingAutomation($arguments),
             'marketing_connect_status' => $this->marketing()->connectStatus($this->marketingCompanyId($arguments)),
             'marketing_ga4_report' => $this->marketing()->ga4Report($this->marketingCompanyId($arguments), $this->marketingReportArgs($arguments)),
             'marketing_ads_campaigns' => $this->marketing()->adsCampaigns($this->marketingCompanyId($arguments)),
@@ -1556,6 +1564,15 @@ final class McpBusinessTools
             $max === null ? null : (float) $max,
             $rule
         );
+    }
+
+    private function mercadoLivreRemovePricingAutomation(array $arguments): array
+    {
+        if (($arguments['confirm'] ?? false) !== true) {
+            throw new \InvalidArgumentException('Removing the price automation needs the seller confirmation: send confirm=true to proceed');
+        }
+
+        return $this->mercadoLivre()->removePricingAutomation($this->mercadoLivreCompanyId($arguments), $this->mercadoLivreItemId($arguments));
     }
 
     private function writeBusinessData(array $arguments): array

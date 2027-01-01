@@ -21,7 +21,7 @@ final class McpMercadoLivreToolsTest extends TestCase
     private const NEW_WRITE_TOOLS = [
         'mercadolivre_create_item', 'mercadolivre_update_item', 'mercadolivre_update_item_description',
         'mercadolivre_update_item_status', 'mercadolivre_sync_item', 'mercadolivre_upload_item_clip',
-        'mercadolivre_set_pricing_automation', 'mercadolivre_optin_catalog_listing',
+        'mercadolivre_set_pricing_automation', 'mercadolivre_remove_pricing_automation', 'mercadolivre_optin_catalog_listing',
         'mercadolivre_add_item_to_promotion', 'mercadolivre_remove_item_from_promotion', 'mercadolivre_create_seller_campaign',
         'mercadolivre_update_ads_campaign', 'mercadolivre_sync_full_replenishment',
         'mercadolivre_answer_question', 'mercadolivre_block_question_buyer', 'mercadolivre_unblock_question_buyer', 'mercadolivre_send_pack_message',
@@ -686,6 +686,29 @@ final class McpMercadoLivreToolsTest extends TestCase
         self::assertSame([], $provider->calls);
     }
 
+    public function testRemovePricingAutomationNeedsConfirmAndWriteScope(): void
+    {
+        $provider = new RecordingMercadoLivreProvider();
+        $service = $this->service($provider);
+        $tools = $this->toolsByName($service);
+
+        self::assertSame(['company_id', 'item_id', 'confirm'], $tools['mercadolivre_remove_pricing_automation']['inputSchema']['required']);
+        self::assertArrayNotHasKey('mercadolivre_pause_pricing_automation', $tools);
+
+        $this->assertToolError($this->call($service, 'mercadolivre_remove_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'confirm' => false]), 'confirm');
+        $this->assertToolError($this->call($service, 'mercadolivre_remove_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'confirm' => 'true']), 'confirm');
+        $this->assertToolError($this->call($service, 'mercadolivre_remove_pricing_automation', ['company_id' => 7, 'item_id' => 'bad', 'confirm' => true]), 'item_id');
+        self::assertSame([], $provider->calls);
+
+        $this->assertOk($this->call($service, 'mercadolivre_remove_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'confirm' => true]));
+        self::assertSame(['removePricingAutomation', [7, 'MLB123']], $provider->calls[0]);
+
+        $readOnlyProvider = new RecordingMercadoLivreProvider();
+        $readOnly = new McpServerService(true, null, new McpBusinessTools(mercadoLivreProvider: $readOnlyProvider));
+        self::assertArrayHasKey('error', $this->call($readOnly, 'mercadolivre_remove_pricing_automation', ['company_id' => 7, 'item_id' => 'MLB123', 'confirm' => true]));
+        self::assertSame([], $readOnlyProvider->calls);
+    }
+
     public function testCreateItemDefaultsArePauseAfterCreateAndNoValidateOnly(): void
     {
         $provider = new RecordingMercadoLivreProvider();
@@ -1067,6 +1090,7 @@ final class RecordingMercadoLivreProvider implements McpMercadoLivreProviderInte
     public function addClaimShippingEvidence(int $companyId, string $claimId, array $evidence, bool $confirm): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function reviewClaimReturn(int $companyId, string $claimId, array $review, bool $confirm): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return $this->record(__FUNCTION__, func_get_args()); }
+    public function removePricingAutomation(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getPriceToWin(int $companyId, string $itemId, bool $withOffers = false): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function listCompetition(int $companyId, ?string $status = 'losing', bool $refresh = false, int $limit = 100): array { return $this->record(__FUNCTION__, func_get_args()); }
     public function getItemClips(int $companyId, string $itemId): array { return $this->record(__FUNCTION__, func_get_args()); }
