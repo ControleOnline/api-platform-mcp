@@ -1,24 +1,26 @@
 {
-  "version": "1.0.89",
+  "version": "1.0.90",
   "rc": 1,
-  "branch": "rc/1.0.89-rc.1",
-  "baseMaster": "f5123b5b30767500a4b821ce0ada253e9ac274df",
+  "branch": "rc/1.0.90-rc.1",
+  "baseMaster": "459044ea7a4c7b4b12c74fd3d3643d22f15f7870",
   "tasks": [
-    1144
+    2445
   ],
   "coveredIssues": [
-    "ControleOnline/api-community#1144"
+    "ControleOnline/app-community#2445"
   ],
-  "taskRepository": "ControleOnline/api-community",
+  "taskRepository": "ControleOnline/app-community",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "f5123b5b30767500a4b821ce0ada253e9ac274df"
+    "ControleOnline/api-platform-mcp": "d33e9c7c1deca562b8b677c3eddbb962d79492ce"
   },
   "sources": {
-    "task-1144": [
-      "1f79bd4",
-      "b6ee3e8"
-    ]
+    "master": "459044ea7a4c7b4b12c74fd3d3643d22f15f7870"
   },
-  "validation": "master + cherry-pick -x só dos commits da task #1144. Testado junto com as outras RCs da task no kernel da API: catálogo, acesso e recusas. Aguardando autorização de produção. O commit do composer.lock ficou fora: o master não versiona esse arquivo."
+  "validation": "master + cherry-pick -x só dos commits da task #1144. Testado junto com as outras RCs da task no kernel da API: catálogo, acesso e recusas. Aguardando autorização de produção. O commit do composer.lock ficou fora: o master não versiona esse arquivo.",
+  "composition": {
+    "task-2445": [
+      "90612fe8"
+    ]
+  }
 }
