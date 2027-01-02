@@ -30,7 +30,7 @@ Toda capacidade nova vira tool no MCP. É proibido dar à IA acesso direto a ser
 
 Tools de escrita seguem a política de escrita do MCP e pedem `confirm=true`.
 
-`github_create_issue` também adiciona a issue ao GitHub Project 1 "Controle Online" com `Status = Backlog` (`McpGithubBoard`, api-platform-mcp#170); se o board falhar, a issue é mantida e a resposta da tool traz o aviso. Wiki: [Issue aberta pela IA entra no board](https://github.com/ControleOnline/api-platform-mcp/wiki/Issue-da-IA-entra-no-board).
+Toda issue que a IA abre no GitHub da ControleOnline passa pelo mesmo tratamento (`McpGithubIssuePublisher`, api-platform-mcp#170): `github_create_issue`, `ticket_manager_create_task` com gerenciador GitHub de dono `ControleOnline` e a revisão semanal (`McpHandoffReviewRoutine`). A issue é criada uma vez (aberta com o mesmo título nas últimas 24 h é reaproveitada), recebe o assignee `gitleandrohub` e entra no Project 1 "Controle Online" com `Status = Backlog` (`McpGithubBoard`). Se o assignee ou o board falhar, a issue é mantida, a resposta da tool (ou `warnings` da rotina) traz o erro, e repetir a mesma criação reaproveita a issue e recupera o que faltou. Jira, Trello, Notion e GitHub de outro dono seguem o próprio fluxo e nunca caem no GitHub da plataforma. Wiki: [Issue aberta pela IA entra no board](https://github.com/ControleOnline/api-platform-mcp/wiki/Issue-da-IA-entra-no-board).
 
 **Como adicionar uma tool nova:**
 1. No pacote dono do assunto, crie uma classe que implemente `ControleOnline\Service\McpToolProviderInterface` (autoconfigure a registra no MCP).

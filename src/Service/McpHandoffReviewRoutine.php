@@ -39,6 +39,9 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
     /** @var array{manager: string, settings: array<string, string>}|null ticket manager of the current run */
     private ?array $target = null;
 
+    /** @var list<string> issues kept without assignee or board in the current run (api-platform-mcp#170) */
+    private array $warnings = [];
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly McpChatProviderConfig $providers,
@@ -95,6 +98,7 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
         $review = self::parse($answer);
         $period = $since->format('d/m') . ' a ' . (new \DateTime())->format('d/m/Y');
         $issues = [];
+        $this->warnings = [];
         if ($review['wiki'] !== []) {
             $issues[] = $this->openIssue("Wiki: artigos para criar ou melhorar (chamados de {$period})", self::wikiBody($review['wiki'], count($tasks)));
         }
@@ -102,7 +106,9 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
             $issues[] = $this->openIssue("IA: melhorias sugeridas pelos chamados com humano ({$period})", self::aiBody($review['ai'], count($tasks)));
         }
 
-        return ['tasks' => count($tasks), 'wiki' => count($review['wiki']), 'ai' => count($review['ai']), 'issues' => $issues];
+        $result = ['tasks' => count($tasks), 'wiki' => count($review['wiki']), 'ai' => count($review['ai']), 'issues' => $issues];
+
+        return $this->warnings === [] ? $result : $result + ['warnings' => $this->warnings];
     }
 
     /** @param list<Task> $tasks */
@@ -175,16 +181,40 @@ class McpHandoffReviewRoutine implements MaintenanceRoutineInterface
         return $ids === [] ? '' : ' (chamados ' . implode(', ', array_map('strval', $ids)) . ')';
     }
 
+    /**
+     * Every GitHub path of the organization gets the chat treatment (api-platform-mcp#170): created once, assigned
+     * and on the board; what failed is kept in $this->warnings. Jira, Trello, Notion and GitHub of another owner
+     * keep their own flow and never fall back to the platform GitHub.
+     */
     private function openIssue(string $title, string $body): string
     {
-        if ($this->target !== null) {
+        $repo = $this->target === null ? McpGithubTools::DEFAULT_REPO
+            : McpGithubIssuePublisher::organizationRepository($this->target);
+        if ($repo === null) {
             return $this->ticketManager->create($this->target, $title, $body)['url'];
         }
-        $response = ($this->github)('POST', '/repos/ControleOnline/' . McpGithubTools::DEFAULT_REPO . '/issues', ['title' => $title, 'body' => $body]);
-        if ($response['status'] !== 201) {
-            throw new \RuntimeException('GitHub did not create the weekly review issue (HTTP ' . $response['status'] . ').');
+        $create = $this->target === null
+            ? function () use ($repo, $title, $body): array {
+                $response = ($this->github)('POST', '/repos/' . McpGithubClient::ORG . "/{$repo}/issues", ['title' => $title, 'body' => $body]);
+                if ($response['status'] !== 201) {
+                    throw new \RuntimeException('GitHub did not create the weekly review issue (HTTP ' . $response['status'] . ').');
+                }
+
+                return $response['body'];
+            }
+            : fn (): array => $this->ticketManager->create($this->target, $title, $body)['issue'] ?? [];
+        if ($this->target !== null && !McpGithubClient::enabled()) {
+            $issue = $create();
+            $this->warnings[] = ($issue['html_url'] ?? $title) . ': ' . McpGithubIssuePublisher::NO_TOKEN;
+
+            return (string) ($issue['html_url'] ?? '');
+        }
+        $opened = (new McpGithubIssuePublisher($this->github))->open($repo, $title, $create);
+        $url = (string) ($opened['issue']['html_url'] ?? '');
+        foreach ($opened['problems'] as $problem) {
+            $this->warnings[] = $url . ': ' . $problem;
         }
 
-        return (string) ($response['body']['html_url'] ?? '');
+        return $url;
     }
 }

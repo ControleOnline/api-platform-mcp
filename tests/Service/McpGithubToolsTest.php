@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace ControleOnline\Mcp\Tests\Service;
 
 use ControleOnline\Entity\People;
+use ControleOnline\Service\ConfigService;
 use ControleOnline\Service\McpGithubClient;
 use ControleOnline\Service\McpGithubTools;
 use ControleOnline\Service\McpServerService;
+use ControleOnline\Service\McpTicketManager;
 use ControleOnline\Service\PeopleRoleService;
 use PHPUnit\Framework\TestCase;
 
@@ -49,116 +51,86 @@ final class McpGithubToolsTest extends TestCase
 
     public function testConfirmedIssueIsCreatedOnceWithRealLineBreaks(): void
     {
-        $request = null;
-        $tools = $this->tools(function (string $method, string $path, array $payload) use (&$request) {
-            if ($method === 'GET') {
-                return ['status' => 200, 'body' => []];
-            }
-            if ($path === '/graphql') {
-                return self::board($payload);
-            }
-            $request = [$method, $path, $payload];
-
-            return ['status' => 201, 'body' => ['number' => 1790, 'node_id' => 'I_1790', 'html_url' => 'https://github.com/ControleOnline/ui-crm/issues/1790']];
-        });
+        $github = new FakeGithub();
+        $tools = $this->tools($github);
 
         $result = $tools->call(McpGithubTools::CREATE, ['repository' => 'ui-crm', 'title' => 'Botão', 'body' => '- a.\n- b.', 'confirm' => true], true);
 
-        self::assertSame('OK: issue #1790 created: https://github.com/ControleOnline/ui-crm/issues/1790. Added to the board "Controle Online" in Backlog.', $result);
-        self::assertSame(['POST', '/repos/ControleOnline/ui-crm/issues'], [$request[0], $request[1]]);
-        self::assertStringStartsWith("- a.\n- b.\n\n---\nAberta por Luiz pelo MCP", $request[2]['body']);
+        self::assertSame('OK: issue #1900 created: https://github.com/ControleOnline/ui-crm/issues/1900. Assigned to gitleandrohub and added '
+            . 'to the board "Controle Online" in Backlog.', $result);
+        $post = array_values(array_filter($github->calls, static fn ($c) => $c[0] === 'POST' && str_ends_with($c[1], '/issues')))[0];
+        self::assertSame('/repos/ControleOnline/ui-crm/issues', $post[1]);
+        self::assertStringStartsWith("- a.\n- b.\n\n---\nAberta por Luiz pelo MCP", $post[2]['body']);
     }
 
-    /** api-platform-mcp#170: the created issue goes to Project 1 "Controle Online" with Status = Backlog. */
-    public function testCreatedIssueIsAddedToTheBoardInBacklog(): void
+    /** api-platform-mcp#170: a board failure is reported, the issue is kept, and the same call recovers the link. */
+    public function testBoardFailureIsReportedAndTheSameCallRecoversIt(): void
     {
-        $graphql = [];
-        $tools = $this->tools(function (string $method, string $path, array $payload) use (&$graphql) {
-            if ($method === 'GET') {
-                return ['status' => 200, 'body' => []];
-            }
-            if ($path === '/graphql') {
-                $graphql[] = $payload;
+        $github = new FakeGithub();
+        $github->boardFails = true;
+        $tools = $this->tools($github);
+        $args = ['title' => 'Erro', 'body' => 'D', 'confirm' => true];
 
-                return self::board($payload);
-            }
+        $first = $tools->call(McpGithubTools::CREATE, $args, true);
+        self::assertStringStartsWith('OK: issue #1900 created: https://github.com/ControleOnline/app-community/issues/1900. WARNING: the issue was kept', $first);
+        self::assertStringContainsString('Resource not accessible by integration', $first);
 
-            return ['status' => 201, 'body' => ['number' => 1875, 'node_id' => 'I_1875', 'html_url' => 'u']];
-        });
-
-        $result = $tools->call(McpGithubTools::CREATE, ['title' => 'Erro', 'body' => 'D', 'confirm' => true], true);
-
-        self::assertStringEndsWith('Added to the board "Controle Online" in Backlog.', $result);
-        self::assertCount(3, $graphql);
-        self::assertSame(['org' => 'ControleOnline', 'number' => 1, 'field' => 'Status'], $graphql[0]['variables']);
-        self::assertStringContainsString('addProjectV2ItemById', $graphql[1]['query']);
-        self::assertSame(['project' => 'PVT_1', 'content' => 'I_1875'], $graphql[1]['variables']);
-        self::assertStringContainsString('updateProjectV2ItemFieldValue', $graphql[2]['query']);
-        self::assertSame(['project' => 'PVT_1', 'item' => 'PVTI_1', 'field' => 'F_STATUS', 'option' => 'O_BACKLOG'], $graphql[2]['variables']);
-    }
-
-    public function testBoardFailureIsReportedAndTheIssueIsKept(): void
-    {
-        $posts = 0;
-        $tools = $this->tools(function (string $method, string $path) use (&$posts) {
-            if ($method === 'GET') {
-                return ['status' => 200, 'body' => []];
-            }
-            if ($path === '/graphql') {
-                return ['status' => 200, 'body' => ['data' => null, 'errors' => [['message' => 'Resource not accessible by integration']]]];
-            }
-            $posts++;
-
-            return ['status' => 201, 'body' => ['number' => 1876, 'node_id' => 'I_1876', 'html_url' => 'https://github.com/ControleOnline/app-community/issues/1876']];
-        });
-
-        $result = $tools->call(McpGithubTools::CREATE, ['title' => 'Erro', 'body' => 'D', 'confirm' => true], true);
-
-        self::assertSame(1, $posts);
-        self::assertStringStartsWith('OK: issue #1876 created: https://github.com/ControleOnline/app-community/issues/1876. WARNING: the issue was NOT added', $result);
-        self::assertStringContainsString('Resource not accessible by integration', $result);
-        self::assertStringContainsString('added to the board by hand', $result);
-    }
-
-    public function testMissingBacklogOptionIsReportedWithoutAddingTheItem(): void
-    {
-        $graphql = 0;
-        $tools = $this->tools(function (string $method, string $path, array $payload) use (&$graphql) {
-            if ($path === '/graphql') {
-                $graphql++;
-                $board = self::board($payload);
-                $board['body']['data']['organization']['projectV2']['field']['options'] = [['id' => 'O_READY', 'name' => 'Ready']];
-
-                return $board;
-            }
-
-            return $method === 'GET' ? ['status' => 200, 'body' => []] : ['status' => 201, 'body' => ['number' => 7, 'node_id' => 'I_7', 'html_url' => 'u']];
-        });
-
-        $result = $tools->call(McpGithubTools::CREATE, ['title' => 'Erro', 'body' => 'D', 'confirm' => true], true);
-
-        self::assertStringContainsString('WARNING: the issue was NOT added', $result);
-        self::assertStringContainsString('"Backlog" was not found', $result);
-        self::assertSame(1, $graphql);
+        $github->boardFails = false;
+        $second = $tools->call(McpGithubTools::CREATE, $args, true);
+        self::assertSame('ALREADY EXISTS (not created again): issue #1900: https://github.com/ControleOnline/app-community/issues/1900. '
+            . 'Assigned to gitleandrohub and added to the board "Controle Online" in Backlog.', $second);
+        self::assertSame(1, $github->count('POST', '#/issues$#'));
     }
 
     public function testSameIssueIsNotCreatedTwice(): void
     {
-        $posts = 0;
-        $tools = $this->tools(function (string $method) use (&$posts) {
-            if ($method === 'GET') {
-                return ['status' => 200, 'body' => [['number' => 1816, 'title' => 'Análise de conversas',
-                    'html_url' => 'https://github.com/ControleOnline/app-community/issues/1816', 'created_at' => gmdate('Y-m-d\TH:i:s\Z')]]];
-            }
-            $posts++;
+        $github = new FakeGithub();
+        $github->issues = [['number' => 1816, 'node_id' => 'I_1816', 'title' => 'Análise de conversas', 'assignees' => [['login' => 'GitLeandroHub']],
+            'html_url' => 'https://github.com/ControleOnline/app-community/issues/1816', 'created_at' => gmdate('Y-m-d\TH:i:s\Z')]];
 
-            return ['status' => 201, 'body' => ['number' => 1817]];
-        });
+        $result = $this->tools($github)->call(McpGithubTools::CREATE, ['title' => 'análise de conversas ', 'body' => 'B', 'confirm' => true], true);
 
-        $result = $tools->call(McpGithubTools::CREATE, ['title' => 'análise de conversas ', 'body' => 'B', 'confirm' => true], true);
+        self::assertStringStartsWith('ALREADY EXISTS (not created again): issue #1816: https://github.com/ControleOnline/app-community/issues/1816.', $result);
+        self::assertSame(0, $github->count('POST', '#/issues$#'));
+        self::assertSame(0, $github->count('POST', '#/assignees$#'));
+    }
 
-        self::assertSame('ALREADY EXISTS (not created again): issue #1816: https://github.com/ControleOnline/app-community/issues/1816', $result);
-        self::assertSame(0, $posts);
+    /** The company ticket manager is a ControleOnline GitHub (app-community#1819): same treatment as github_create_issue. */
+    public function testControleOnlineGithubManagerGetsTheSameTreatment(): void
+    {
+        $github = new FakeGithub();
+        $tools = $this->tools($github, true, ['ai-ticket-manager' => 'github',
+            'TICKET_GITHUB' => ['TOKEN' => 'company', 'OWNER' => 'ControleOnline', 'REPO' => 'app-community']]);
+        $args = ['title' => 'Erro', 'body' => 'D', 'confirm' => true];
+
+        $first = $tools->call(McpGithubTools::CREATE, $args, true);
+        $second = $tools->call(McpGithubTools::CREATE, $args, true);
+
+        self::assertStringStartsWith('OK: issue #1900 created:', $first);
+        self::assertStringEndsWith('in Backlog.', $first);
+        self::assertStringStartsWith('ALREADY EXISTS (not created again): issue #1900', $second);
+        self::assertSame(1, $github->count('POST', '#/issues$#'));
+        self::assertSame([['login' => 'gitleandrohub']], $github->issues[0]['assignees']);
+    }
+
+    /** Jira (and Trello, Notion) keep their flow: nothing goes to the platform GitHub nor to the board. */
+    public function testJiraManagerIsNotDivertedToGithub(): void
+    {
+        $github = new FakeGithub();
+        $jira = [];
+        $tools = $this->tools($github, true, ['ai-ticket-manager' => 'jira', 'TICKET_JIRA' => [
+            'BASE_URL' => 'https://empresa.atlassian.net', 'EMAIL' => 'a', 'API_TOKEN' => 't', 'PROJECT_KEY' => 'SUP']],
+            function (string $method, string $url) use (&$jira) {
+                $jira[] = $url;
+
+                return ['status' => 201, 'body' => ['key' => 'SUP-1']];
+            });
+
+        $result = $tools->call(McpGithubTools::MANAGER_CREATE, ['title' => 'Erro', 'body' => 'D', 'confirm' => true], true);
+
+        self::assertSame('OK: task SUP-1 created in Jira: https://empresa.atlassian.net/browse/SUP-1', $result);
+        self::assertSame(['https://empresa.atlassian.net/rest/api/3/issue'], $jira);
+        self::assertSame([], $github->calls);
     }
 
     public function testCountsOpenIssuesAndPullRequestsOfTheOrganization(): void
@@ -228,19 +200,8 @@ final class McpGithubToolsTest extends TestCase
      * @param array<string, mixed> $payload
      * @return array{status: int, body: array<mixed>}
      */
-    private static function board(array $payload): array
-    {
-        $query = (string) ($payload['query'] ?? '');
-
-        return ['status' => 200, 'body' => ['data' => match (true) {
-            str_contains($query, 'addProjectV2ItemById') => ['addProjectV2ItemById' => ['item' => ['id' => 'PVTI_1']]],
-            str_contains($query, 'updateProjectV2ItemFieldValue') => ['updateProjectV2ItemFieldValue' => ['projectV2Item' => ['id' => 'PVTI_1']]],
-            default => ['organization' => ['projectV2' => ['id' => 'PVT_1', 'field' => ['id' => 'F_STATUS',
-                'options' => [['id' => 'O_READY', 'name' => 'Ready'], ['id' => 'O_BACKLOG', 'name' => 'Backlog']]]]]],
-        }]];
-    }
-
-    private function tools(callable $http, bool $superAdmin = true): McpGithubTools
+    /** @param array<string, mixed> $configs company configs of the ticket manager (app-community#1819) */
+    private function tools(callable $http, bool $superAdmin = true, array $configs = [], ?callable $managerHttp = null): McpGithubTools
     {
         $people = $this->createStub(People::class);
         $people->method('getName')->willReturn('Luiz');
@@ -248,6 +209,13 @@ final class McpGithubToolsTest extends TestCase
         $roles->method('getCurrentPeople')->willReturn($people);
         $roles->method('isSuperAdmin')->willReturn($superAdmin);
 
-        return new McpGithubTools($roles, null, $http);
+        $manager = null;
+        if ($configs !== []) {
+            $service = $this->createStub(ConfigService::class);
+            $service->method('getConfig')->willReturnCallback(static fn ($people, string $key, bool $json = false) => $configs[$key] ?? null);
+            $manager = new McpTicketManager($service, $managerHttp ?? ($http instanceof FakeGithub ? $http->ticketManagerHttp() : null));
+        }
+
+        return new McpGithubTools($roles, $manager, $http);
     }
 }

@@ -50,6 +50,8 @@ jobs:
             tests/Service/McpChatBurstTest.php \
             tests/Service/McpChatLlmClientTest.php \
             tests/Service/McpChatPromptsTest.php \
+            tests/Service/McpGithubIssuePublisherTest.php \
+            tests/Service/McpGithubToolsTest.php \
             tests/Service/McpHandoffReviewRoutineTest.php \
             tests/Service/McpKnowledgeSourcesTest.php \
             tests/Service/McpMercadoLivreToolsTest.php \
