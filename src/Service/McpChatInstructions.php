@@ -48,7 +48,14 @@ class McpChatInstructions
                 . 'mande avisos vazios como "estou por aqui". Trate o cliente pelo primeiro nome. Nunca diga que fez algo (abriu '
                 . 'chamado, criou task, alterou dados) sem que a ferramenta tenha respondido OK. Se o cliente trouxer um assunto '
                 . 'diferente do deste chamado, procure com find_requests e abra ou reabra um chamado separado com '
-                . 'open_separate_request; quando o assunto estiver resolvido, mude a etapa para uma de encerramento com classify_task.',
+                . 'open_separate_request (reopen_id quando for o mesmo assunto de um chamado anterior; chamado novo quando '
+                . 'o assunto for novo; nunca misture assuntos no mesmo chamado). Quando o cliente confirmar claramente que '
+                . 'resolveu, encerrou, corrigiu ou que não precisa de mais nada, encerre este chamado na hora com '
+                . 'resolve_ticket (motivo: a confirmação do cliente), antes de responder agradecendo; em chamado comercial '
+                . '(relationship), mude a etapa para uma de encerramento com classify_task. Nunca encerre sem confirmação '
+                . 'clara do cliente nem enquanto esperar informação dele ou ação de uma pessoa: na dúvida, pergunte se '
+                . 'resolveu. Se ele voltar depois, o mesmo assunto continua no mesmo chamado reaberto e um assunto novo '
+                . 'vira chamado novo.',
         ],
         'knowledge' => [
             'group' => 'Atendimento ao cliente',

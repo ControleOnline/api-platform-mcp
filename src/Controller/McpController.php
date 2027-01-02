@@ -20,6 +20,8 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 #[Route('/mcp')]
 class McpController
 {
+    use McpAccessTrait;
+
     public function __construct(
         private readonly McpServerService $mcpServer,
         private readonly AuthorizationCheckerInterface $authorizationChecker,
@@ -38,14 +40,11 @@ class McpController
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
 
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(
-                ['error' => 'Authentication required'],
-                Response::HTTP_UNAUTHORIZED,
-                $this->corsHeaders() + [
-                    'WWW-Authenticate' => 'Bearer realm="ControleOnline MCP", resource_metadata="/.well-known/oauth-protected-resource"',
-                ]
-            );
+        $denied = $this->denyUnlessHuman($this->corsHeaders(), [
+            'WWW-Authenticate' => 'Bearer realm="ControleOnline MCP", resource_metadata="/.well-known/oauth-protected-resource"',
+        ]);
+        if ($denied) {
+            return $denied;
         }
 
         if ($request->getMethod() === 'GET') {

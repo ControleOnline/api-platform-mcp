@@ -18,6 +18,8 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 #[Route('/mcp')]
 class McpChatController
 {
+    use McpAccessTrait;
+
     public function __construct(
         private readonly McpChatService $chatService,
         private readonly AuthorizationCheckerInterface $authorizationChecker,
@@ -30,8 +32,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
 
         return new JsonResponse(
@@ -55,8 +57,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $companyId = $request->query->get('company_id');
         $cid = is_numeric($companyId) ? (int) $companyId : null;
@@ -70,8 +72,8 @@ class McpChatController
     #[Route('/chat/config', name: 'controleonline_mcp_chat_config_put', methods: ['PUT', 'POST'])]
     public function saveConfig(Request $request): Response
     {
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $payload = json_decode($request->getContent() ?: '{}', true);
         if (!is_array($payload)) {
@@ -95,8 +97,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $payload = json_decode($request->getContent() ?: '{}', true);
         $source = is_array($payload['source'] ?? null) ? $payload['source'] : [];
@@ -115,8 +117,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $companyId = $request->query->get('company_id');
         try {
@@ -133,8 +135,8 @@ class McpChatController
     #[Route('/chat/instructions', name: 'controleonline_mcp_chat_instructions_put', methods: ['PUT', 'POST'])]
     public function saveInstructions(Request $request): Response
     {
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $payload = json_decode($request->getContent() ?: '{}', true);
         if (!is_array($payload) || !is_array($payload['instructions'] ?? null)) {
@@ -154,8 +156,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
 
         $payload = json_decode($request->getContent() ?: '{}', true);
@@ -179,8 +181,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $payload = json_decode($request->getContent() ?: '{}', true);
         if (!is_array($payload) || empty($payload['task_id']) || empty($payload['type'])) {
@@ -206,8 +208,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $payload = json_decode($request->getContent() ?: '{}', true);
         if (!is_array($payload) || empty($payload['provider'])) {
@@ -230,8 +232,8 @@ class McpChatController
         if ($request->getMethod() === 'OPTIONS') {
             return new Response('', Response::HTTP_NO_CONTENT, $this->corsHeaders());
         }
-        if (!$this->authorizationChecker->isGranted('ROLE_HUMAN')) {
-            return new JsonResponse(['error' => 'Authentication required'], Response::HTTP_UNAUTHORIZED, $this->corsHeaders());
+        if ($denied = $this->denyUnlessHuman($this->corsHeaders())) {
+            return $denied;
         }
         $payload = json_decode($request->getContent() ?: '{}', true);
         if (!is_array($payload) || empty($payload['task_id'])) {

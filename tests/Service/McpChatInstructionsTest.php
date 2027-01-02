@@ -29,6 +29,21 @@ final class McpChatInstructionsTest extends TestCase
         }
     }
 
+    public function testCustomerInstructionClosesOnConfirmationAndSeparatesSubjects(): void
+    {
+        // api-platform-mcp#214: the customer confirms -> resolve_ticket; same subject
+        // stays/reopens, a new subject becomes its own request; never close on doubt.
+        $customer = McpChatInstructions::defaults()['customer'];
+
+        self::assertStringContainsString('resolve_ticket', $customer);
+        self::assertStringContainsString('confirmar claramente que resolveu', $customer);
+        self::assertStringContainsString('Nunca encerre sem confirmação clara', $customer);
+        self::assertStringContainsString('find_requests', $customer);
+        self::assertStringContainsString('open_separate_request', $customer);
+        self::assertStringContainsString('mesmo assunto continua no mesmo chamado reaberto', $customer);
+        self::assertStringContainsString('assunto novo vira chamado novo', $customer);
+    }
+
     public function testCompanyTextWinsAndEmptyRestoresTheDefault(): void
     {
         $row = new Config();
