@@ -11,7 +11,8 @@ use ControleOnline\Entity\People;
  * and pull requests (list, read). Only for the platform super admin; the write tools follow the MCP write policy.
  * The token stays on the server (McpGithubClient). When the main company chose another ticket manager for the AI
  * (Jira, Trello, Notion, app-community#1819), ticket_manager_create_task opens the task there.
- * An issue created here is also put on the Project 1 "Controle Online" board in Backlog (McpGithubBoard, api-platform-mcp#170).
+ * An issue created here in the ControleOnline GitHub (also through a ControleOnline ticket manager) is created once, assigned
+ * and put on the Project 1 "Controle Online" board in Backlog (McpGithubIssuePublisher, api-platform-mcp#170).
  *
  * Every AI (the company's attendance AI included) reaches GitHub only through these tools.
  */
@@ -239,25 +240,26 @@ class McpGithubTools implements McpToolProviderInterface
         if (($args['confirm'] ?? false) !== true) {
             return "NOT CREATED. If the user asked for it himself, call again now with confirm=true; otherwise confirm with him first: {$repo}, \"{$title}\".";
         }
-        // app-community#1816: the same issue was created twice in a row; an open one with this title from the last 24 h is returned.
-        $existing = $this->recentIssue($repo, $title);
-        if ($existing !== null) {
-            return 'ALREADY EXISTS (not created again): issue #' . $existing['number'] . ': ' . $existing['html_url'];
-        }
-        $response = ($this->http)('POST', '/repos/' . McpGithubClient::ORG . "/{$repo}/issues", ['title' => mb_substr($title, 0, 200), 'body' => $body . $this->signature()]);
-        if ($response['status'] !== 201 || empty($response['body']['number'])) {
-            throw new \RuntimeException('GitHub did not create the issue (HTTP ' . $response['status'] . ').');
-        }
+        // app-community#1816 + api-platform-mcp#170: created once, assigned and on the board; see McpGithubIssuePublisher.
+        $opened = (new McpGithubIssuePublisher($this->http))->open($repo, $title, function () use ($repo, $title, $body): array {
+            $response = ($this->http)('POST', '/repos/' . McpGithubClient::ORG . "/{$repo}/issues", ['title' => mb_substr($title, 0, 200), 'body' => $body . $this->signature()]);
+            if ($response['status'] !== 201 || empty($response['body']['number'])) {
+                throw new \RuntimeException('GitHub did not create the issue (HTTP ' . $response['status'] . ').');
+            }
 
-        $created = 'OK: issue #' . $response['body']['number'] . ' created: ' . ($response['body']['html_url'] ?? '');
-        // api-platform-mcp#170: the issue must reach the delivery board; a board failure is reported, the issue is kept.
-        $boardError = (new McpGithubBoard($this->http))->addToBacklog((string) ($response['body']['node_id'] ?? ''));
-        if ($boardError !== null) {
-            return $created . '. WARNING: the issue was NOT added to the board "' . McpGithubBoard::PROJECT_TITLE . '" ('
-                . $boardError . ') Tell the user it must be added to the board by hand.';
-        }
+            return $response['body'];
+        });
 
-        return $created . '. Added to the board "' . McpGithubBoard::PROJECT_TITLE . '" in ' . McpGithubBoard::STATUS . '.';
+        return self::opened($opened);
+    }
+
+    /** @param array{issue: array<string, mixed>, created: bool, problems: list<string>} $opened */
+    private static function opened(array $opened): string
+    {
+        $issue = $opened['issue'];
+        $head = $opened['created'] ? 'OK: issue #' . $issue['number'] . ' created: ' : 'ALREADY EXISTS (not created again): issue #' . $issue['number'] . ': ';
+
+        return $head . ($issue['html_url'] ?? '') . '. ' . McpGithubIssuePublisher::report($opened['problems']);
     }
 
     /** @param array<string, mixed> $args */
@@ -300,26 +302,21 @@ class McpGithubTools implements McpToolProviderInterface
             return "NOT CREATED. If the user asked for it himself, call again now with confirm=true; otherwise confirm with him first: {$label}, \"{$title}\".";
         }
         $repository = $target['manager'] === 'github' ? (self::repo($args, false)) : null;
-        $created = $this->ticketManager->create($target, $title, $body . $this->signature(), $repository);
+        $create = fn (): array => $this->ticketManager->create($target, $title, $body . $this->signature(), $repository);
+        // api-platform-mcp#170: a ControleOnline GitHub gets the same treatment as github_create_issue (platform token).
+        $orgRepo = McpGithubIssuePublisher::organizationRepository($target, $repository);
+        if ($orgRepo === null) {
+            $created = $create();
 
-        return "OK: task {$created['id']} created in {$label}: {$created['url']}";
-    }
+            return "OK: task {$created['id']} created in {$label}: {$created['url']}";
+        }
+        if (!McpGithubClient::enabled()) {
+            $created = $create();
 
-    /** @return array{number: int, html_url: string}|null */
-    private function recentIssue(string $repo, string $title): ?array
-    {
-        $since = gmdate('Y-m-d\\TH:i:s\\Z', time() - 86400);
-        $response = ($this->http)('GET', '/repos/' . McpGithubClient::ORG . "/{$repo}/issues?" . http_build_query(
-            ['state' => 'open', 'sort' => 'created', 'direction' => 'desc', 'since' => $since, 'per_page' => 30]), []);
-        $wanted = mb_strtolower(trim(mb_substr($title, 0, 200)));
-        foreach ($response['status'] === 200 ? $response['body'] : [] as $issue) {
-            if (is_array($issue) && !isset($issue['pull_request']) && ($issue['created_at'] ?? '') >= $since
-                && mb_strtolower(trim((string) ($issue['title'] ?? ''))) === $wanted) {
-                return ['number' => (int) $issue['number'], 'html_url' => (string) ($issue['html_url'] ?? '')];
-            }
+            return "OK: task {$created['id']} created in {$label}: {$created['url']}. " . McpGithubIssuePublisher::report([McpGithubIssuePublisher::NO_TOKEN]);
         }
 
-        return null;
+        return self::opened((new McpGithubIssuePublisher($this->http))->open($orgRepo, $title, static fn (): array => $create()['issue']));
     }
 
     /** @return array<mixed> */

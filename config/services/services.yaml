@@ -53,7 +53,9 @@ parameters:
     # Internal paths never exposed as tools (prefix match).
     controleonline.mcp.api_excluded_paths: ['/mcp', '/oauth', '/.well-known', '/_', '/docs', '/contexts', '/errors', '/validation_errors', '/token']
     # Resources (short names) never exposed as tools. An operation can also opt out with extraProperties: {mcp: false}.
-    controleonline.mcp.api_excluded_resources: []
+    # Health data belongs to the person alone: conversations of the chat are stored and read by the staff, so it is
+    # offered only by the MCP service, to the user's own AI (app-community#2445).
+    controleonline.mcp.api_excluded_resources: ['HealthDevice', 'HealthMetric']
     # REST API mutations (POST/PUT/PATCH/DELETE) as api_* tools: off by default (Security review of api-community#549).
     # Even when on, an OAuth token needs the mcp:write scope; the AI chat never receives mutations. A custom endpoint
     # allowlisted above with write: true does not need this switch, but still needs mcp:write.

@@ -80,7 +80,7 @@ class McpTicketManager
      * Opens the task in the manager.
      *
      * @param array{manager: string, settings: array<string, string>} $target from configured()
-     * @return array{id: string, url: string}
+     * @return array{id: string, url: string, issue?: array<string, mixed>} issue only for GitHub
      */
     public function create(array $target, string $title, string $body, ?string $repository = null): array
     {
@@ -108,8 +108,10 @@ class McpTicketManager
             'json' => ['title' => $title, 'body' => $body],
         ]);
         self::expect($response, 201, 'GitHub');
+        $issue = is_array($response['body']) ? $response['body'] : [];
 
-        return ['id' => '#' . ($response['body']['number'] ?? ''), 'url' => (string) ($response['body']['html_url'] ?? '')];
+        // issue: the GitHub answer, so a ControleOnline issue can be assigned and put on the board (McpGithubIssuePublisher).
+        return ['id' => '#' . ($issue['number'] ?? ''), 'url' => (string) ($issue['html_url'] ?? ''), 'issue' => $issue];
     }
 
     /** @param array<string, string> $s */
