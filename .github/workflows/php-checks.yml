@@ -48,6 +48,7 @@ jobs:
             tests/Service/McpApiRequestDispatcherTest.php \
             tests/Service/McpApiToolsTest.php \
             tests/Service/McpChatBurstTest.php \
+            tests/Service/McpChatLatencyTest.php \
             tests/Service/McpChatLlmClientTest.php \
             tests/Service/McpChatPromptsTest.php \
             tests/Service/McpHandoffReviewRoutineTest.php \
