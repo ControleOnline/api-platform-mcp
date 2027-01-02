@@ -418,6 +418,7 @@ final class McpServerServiceTest extends TestCase
             public function listAdsCampaignAds(int $companyId, string $campaignId, ?string $advertiserId = null, ?string $dateFrom = null, ?string $dateTo = null, ?array $metrics = null, ?string $status = null, int $limit = 50, int $offset = 0): array { return []; }
             public function updateAdsCampaign(int $companyId, string $campaignId, ?string $status = null, ?float $budget = null, ?string $advertiserId = null): array { return []; }
             public function setPricingAutomation(int $companyId, string $itemId, float $minPrice, ?float $maxPrice = null, ?string $ruleId = null): array { return []; }
+            public function removePricingAutomation(int $companyId, string $itemId): array { return []; }
             public function getFullStock(int $companyId, ?string $itemId = null, ?string $inventoryIds = null, bool $conditions = true): array { return []; }
             public function listFullOperations(int $companyId, string $inventoryId, ?string $dateFrom = null, ?string $dateTo = null, ?string $type = null, int $limit = 100, ?string $scroll = null): array { return []; }
             public function getFullOperation(int $companyId, string $operationId): array { return []; }
