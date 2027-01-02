@@ -161,13 +161,6 @@ final class ApiPlatformMcpApiCatalogTest extends TestCase
         }
     }
 
-    public function testHealthDataIsNotOfferedToTheStoredConversations(): void
-    {
-        $config = (string) file_get_contents(dirname(__DIR__, 2) . '/config/services/services.yaml');
-
-        self::assertStringContainsString("controleonline.mcp.api_excluded_resources: ['HealthDevice', 'HealthMetric']", $config);
-    }
-
     public function testResourceSecurityHidesWhatTheUserCannotCall(): void
     {
         $checker = new class {

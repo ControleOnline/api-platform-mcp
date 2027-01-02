@@ -38,7 +38,6 @@ final class ApiTool
         $tools = [[
             'name' => self::READ,
             'description' => "Controle Online business system: orders, customers, companies, invoices, products, stock, deliveries, tasks, marketplaces (Mercado Livre, Shopee).\n"
-                . "Also the user's own health data from the On Act app (weight, body composition, steps, sleep, heart rate, goals), when the search finds it.\n"
                 . "1. action=search with one or two words for the subject (Portuguese or English, e.g. \"pedidos\", \"fatura\") finds operations. Without query it lists the areas.\n"
                 . "2. action=describe with the operation shows its parameters and an example. Skip it when the search result already shows all you need.\n"
                 . "3. action=read runs an operation with access \"read\".\n"

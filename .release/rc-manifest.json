@@ -1,26 +1,18 @@
 {
-  "version": "1.0.90",
+  "version": "1.0.82",
   "rc": 1,
-  "branch": "rc/1.0.90-rc.1",
-  "baseMaster": "459044ea7a4c7b4b12c74fd3d3643d22f15f7870",
+  "branch": "rc/1.0.82-rc.1",
+  "baseMaster": "e6eac95697508e1572ee1d62f00e72faf584e869",
+  "baseTag": "v1.0.81",
   "tasks": [
-    2445
+    237
   ],
-  "coveredIssues": [
-    "ControleOnline/app-community#2445"
-  ],
-  "taskRepository": "ControleOnline/app-community",
+  "taskRepository": "ControleOnline/api-platform-mcp",
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-mcp": "d33e9c7c1deca562b8b677c3eddbb962d79492ce"
+    "ControleOnline/api-platform-mcp": "dca19bf26aa04c776bc206ac159db47901b660a8"
   },
-  "sources": {
-    "master": "459044ea7a4c7b4b12c74fd3d3643d22f15f7870"
-  },
-  "validation": "master + cherry-pick -x só dos commits da task #1144. Testado junto com as outras RCs da task no kernel da API: catálogo, acesso e recusas. Aguardando autorização de produção. O commit do composer.lock ficou fora: o master não versiona esse arquivo.",
-  "composition": {
-    "task-2445": [
-      "90612fe8"
-    ]
+  "validation": {
+    "rc1": "mercadolivre_create_item aceita family_name sem title e remove title com family_name (user product MLB3843). PR #238 mergeado em dev, source-policy verde, McpMercadoLivreToolsTest 14/14. Delta task-237 cherry-picked sobre master."
   }
 }

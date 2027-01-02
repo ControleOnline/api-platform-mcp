@@ -19,7 +19,7 @@ final class ConversationMcp
     public static function toolbox(?McpServerService $inner, callable $make): McpChatToolbox
     {
         $providers = new \ArrayObject();
-        $real = new McpServerService(false, null, null, null, $providers);
+        $real = new McpServerService(false, toolProviders: $providers);
         $server = new class ($inner, $real) extends McpServerService {
             public function __construct(private readonly ?McpServerService $inner, private readonly McpServerService $real)
             {

@@ -6,7 +6,7 @@ namespace ControleOnline\Mcp\Tests\Service;
 
 use ControleOnline\Entity\{People, PeopleDomain, PeopleLink, User};
 use ControleOnline\EventSubscriber\McpTenantDomainSubscriber;
-use ControleOnline\Service\{DomainService, McpChatAppIdentity, PeopleRoleCompanyScopeProvider, PeopleRoleService};
+use ControleOnline\Service\{DomainService, McpChatAppIdentity, McpCompanyArgumentGuard, PeopleRoleCompanyScopeProvider, PeopleRoleService};
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\{EntityManagerInterface, EntityRepository};
 use PHPUnit\Framework\TestCase;
@@ -119,11 +119,50 @@ final class PeopleRoleCompanyScopeProviderTest extends TestCase
         self::assertSame([], $this->scope('erp.tenant.example')->listForCurrentUser());
     }
 
-    private function scope(?string $tenantDomain = null): PeopleRoleCompanyScopeProvider
+    public function testConsentSelectionNarrowsTheScopeAndDeniesUntickedCompaniesInEveryTool(): void
+    {
+        $other = $this->company(66, 'Other company');
+        $this->link($other, $this->tenant, 'client');
+        $this->link($this->user, $other, 'employee');
+
+        // ui-login#85: only company 66 was ticked on the OAuth consent.
+        $scope = $this->scope(null, [66]);
+        self::assertSame([66], array_column($scope->listForCurrentUser(), 'id'));
+        // list_my_companies and the read/write company_id check share listForCurrentUser().
+        self::assertSame(self::TENANT, McpCompanyArgumentGuard::firstOutsideScope('list_orders', ['company_id' => self::TENANT], $scope));
+        self::assertSame(self::TENANT, McpCompanyArgumentGuard::firstOutsideScope('create_order', ['body' => ['provider_id' => '/people/' . self::TENANT]], $scope));
+        self::assertNull(McpCompanyArgumentGuard::firstOutsideScope('list_orders', ['company_id' => 66], $scope));
+    }
+
+    public function testConsentSelectionNeverWidensTheScope(): void
+    {
+        // A selection naming the chain client (or any foreign id) adds nothing.
+        self::assertSame([self::TENANT], array_column($this->scope(null, [self::TENANT, self::CLIENT_COMPANY])->listForCurrentUser(), 'id'));
+        // On the tenant endpoint the tenant lock still applies on top of the selection.
+        $other = $this->company(66, 'Other company');
+        $this->link($other, $this->tenant, 'client');
+        $this->link($this->user, $other, 'employee');
+        self::assertSame([], $this->scope('erp.tenant.example', [66])->listForCurrentUser());
+        self::assertSame([self::TENANT], array_column($this->scope('erp.tenant.example', [self::TENANT, 66])->listForCurrentUser(), 'id'));
+    }
+
+    public function testMalformedSelectionFailsClosedAndLegacyTokenKeepsTheScope(): void
+    {
+        foreach (['1', [0], ['1'], [self::TENANT, -3], []] as $malformed) {
+            self::assertSame([], $this->scope(null, $malformed)->listForCurrentUser(), json_encode($malformed));
+        }
+        // No attribute = token issued before the consent selection existed.
+        self::assertSame([self::TENANT], array_column($this->scope()->listForCurrentUser(), 'id'));
+    }
+
+    private function scope(?string $tenantDomain = null, mixed $oauthCompanyIds = null): PeopleRoleCompanyScopeProvider
     {
         $request = Request::create('https://api.example/mcp' . ($tenantDomain !== null ? '/' . $tenantDomain : ''));
         if ($tenantDomain !== null) {
             $request->attributes->set(McpTenantDomainSubscriber::TENANT_ATTRIBUTE, $tenantDomain);
+        }
+        if ($oauthCompanyIds !== null) {
+            $request->attributes->set(PeopleRoleCompanyScopeProvider::OAUTH_COMPANY_IDS_ATTRIBUTE, $oauthCompanyIds);
         }
         while ($this->requests->pop() !== null) {
         }
