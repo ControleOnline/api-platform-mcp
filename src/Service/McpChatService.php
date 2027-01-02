@@ -65,6 +65,7 @@ class McpChatService
         private readonly ?McpChatInstructions $instructions = null,
         private readonly ?McpKnowledgeBase $knowledge = null,
         private readonly ?McpChatVoice $voice = null,
+        private readonly ?McpChatAppIdentity $appIdentity = null,
     ) {
     }
 
@@ -187,6 +188,11 @@ class McpChatService
         }
         $this->em->flush();
 
+        if (McpChatAppIdentity::isApp($ticket) && $this->appIdentity !== null) {
+            $this->appIdentity->stamp($interaction);
+            $this->em->flush();
+        }
+
         if ($withAi) {
             $this->enqueue($ticket, $platform, McpChatToolbox::CHANNEL_CUSTOMER, 'customer', $interaction->getId(), $ticket->getAiAgent());
         } else {
@@ -217,6 +223,11 @@ class McpChatService
             throw new \InvalidArgumentException('AI provider not configured or disabled for this company');
         }
         $task->setAiAgent($provider ?: 'auto');
+        // The AI is the responsible now (Luiz Kim, 29/12): the attendant leaves and hears nothing until someone takes
+        // it over. An opportunity keeps its salesman, who only sees his own in the CRM app.
+        if ($task->getType() !== 'relationship') {
+            $task->setTaskFor(null);
+        }
         $this->tickets->addCustomerContacts($task);
         $instructions = trim((string) $instructions);
         $this->toolbox->note($task, $this->currentPeople(), '[Instruções para a IA] ' . ($instructions !== '' ? $instructions : 'Fazer o primeiro contato.'));
@@ -226,7 +237,8 @@ class McpChatService
     }
 
     /**
-     * An employee takes a ticket from the AI (optionally moving ia -> relationship|support).
+     * An employee takes a ticket from the AI (optionally moving ia -> relationship|support) and becomes its
+     * responsible, when they may answer that context.
      *
      * @return array{task_id: int, type: string}
      */
@@ -237,7 +249,7 @@ class McpChatService
         $this->toolbox->handoff($task, $company, [
             'type' => $type,
             'summary' => 'Assumido por ' . trim((string) $this->currentPeople()->getName()),
-        ]);
+        ], $this->currentPeople());
         $this->notify($company, $task, null, ['status' => 'done', 'handoff' => $task->getType()]);
 
         return ['task_id' => (int) $task->getId(), 'type' => (string) $task->getType()];
@@ -333,8 +345,13 @@ class McpChatService
             $aiName = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->aiAuthor($task, $company)->getName() : '';
             // /ai: the employee who asked. Customer: the contact's own login (only on a verified channel and
             // with company access), so the read-only /mcp tools see exactly what the contact sees logged in.
-            $runAs = $channel === McpChatToolbox::CHANNEL_WEB ? $asUser : $this->contact?->dataUser($task);
-            $contactPrompt = $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '';
+            $app = $channel === McpChatToolbox::CHANNEL_CUSTOMER && McpChatAppIdentity::isApp($task);
+            $verified = null;
+            $runAs = match (true) {
+                $app => $this->appIdentity?->requester($task, $interactionId, ($data['trigger'] ?? '') === 'assign', $verified),
+                $channel === McpChatToolbox::CHANNEL_WEB => $asUser,
+                default => $this->contact?->dataUser($task),
+            };
             // The AI people of the company speak as the assistant in the history, not as employees.
             $history = $this->recentInteractions($task);
             $assistantIds = [];
@@ -355,6 +372,16 @@ class McpChatService
             $latency->mark('context');
 
             $answer = null;
+            $choice = null;
+            if ($verified !== null && $runAs !== null) {
+                $companies = $this->appIdentity->roles()->getAccessibleCompaniesForPeople($runAs->getPeople());
+                $body = (string) $verified->getBody();
+                $choice = McpChatCompanyChoice::selected($body, $companies);
+                if (count($companies) > 1 && $choice === null && McpChatCompanyChoice::needsChoice($body)) {
+                    $answer = McpChatCompanyChoice::QUESTION;
+                    $candidates = [];
+                }
+            }
             // Built here, not inside the arrow function below: fn() captures by value, and the log must see the tools used.
             $this->knowledge?->resetLinks();
             $executor = $this->keepingConnection($this->toolbox->executor($channel, $task, $company), $toolsUsed);
@@ -364,12 +391,17 @@ class McpChatService
                     $answer = $this->asUser($runAs, fn () => $this->llm->run(
                         $provider,
                         $config,
-                        $this->prompts->system($channel, (string) ($data['trigger'] ?? 'customer'), $company, $task, trim((string) ($config['system_prompt'] ?? '')), $contactPrompt, $aiName)
+                        $this->prompts->system(
+                            $channel, (string) ($data['trigger'] ?? 'customer'), $company, $task,
+                            trim((string) ($config['system_prompt'] ?? '')),
+                            $channel === McpChatToolbox::CHANNEL_CUSTOMER ? (string) $this->contact?->prompt($task) : '',
+                            $aiName
+                        )
                             . ($speak ? $this->voice->prompt($company) : ''),
                         $this->prompts->history($history, $company, $task, $channel, $assistantIds),
                         $this->toolbox->definitions($channel, $task),
                         $executor,
-                    ));
+                    ), $app ? $task : null, $choice);
                     break;
                 } catch (McpChatProviderUnavailableException $e) {
                     // Next connected AI of the same company, only while no tool ran (tools may have side effects).
@@ -476,6 +508,9 @@ class McpChatService
                     ? 'Não consegui responder agora. Tente novamente em instantes.'
                     : '[Interno] Falha na resposta automática: ' . mb_substr($e->getMessage(), 0, 300));
             }
+            if ($channel === McpChatToolbox::CHANNEL_CUSTOMER) {
+                $this->giveToPerson($task, $company);
+            }
             $this->notify($company, $task, $device, [
                 'status' => 'error',
                 'interaction_id' => $note?->getId(),
@@ -523,6 +558,22 @@ class McpChatService
             $this->em->flush();
         } catch (\Throwable $hold) {
             $this->logger?->error('McpChat hold message failed: ' . $hold->getMessage(), ['task' => $task->getId()]);
+        }
+    }
+
+    /**
+     * The AI could not answer for good: the request goes to a person (the salesman of an opportunity, else the
+     * distribution rule), who is warned by the hand-over note. A contact still in triage has no team yet: it stays.
+     */
+    private function giveToPerson(Task $task, People $company): void
+    {
+        if (!$task->getAiAgent() || !in_array($task->getType(), ['support', 'relationship'], true)) {
+            return;
+        }
+        try {
+            $this->toolbox->handoff($task, $company, ['summary' => 'A IA não conseguiu responder ao cliente.']);
+        } catch (\Throwable $e) {
+            $this->logger?->error('McpChat could not give the request to a person: ' . $e->getMessage(), ['task' => $task->getId()]);
         }
     }
 
@@ -656,13 +707,18 @@ class McpChatService
     }
 
     /** Run as the employee who asked so MCP tools apply that user's company scope. */
-    private function asUser(?User $user, callable $fn): mixed
+    private function asUser(?User $user, callable $fn, ?Task $appTask = null, ?int $choice = null): mixed
     {
-        if ($user === null || $this->tokenStorage === null) {
+        if (($user === null && $appTask === null) || $this->tokenStorage === null) {
             return $fn();
         }
         $previous = $this->tokenStorage->getToken();
-        $this->tokenStorage->setToken(new UsernamePasswordToken($user, 'mcp_chat', $user->getRoles()));
+        $token = $user === null ? null : new UsernamePasswordToken($user, 'mcp_chat', $user->getRoles());
+        if ($appTask !== null) {
+            $token?->setAttribute(McpChatAppIdentity::SCOPE, $appTask);
+            $token?->setAttribute(McpChatCompanyChoice::ATTRIBUTE, $choice);
+        }
+        $this->tokenStorage->setToken($token);
         // After the response (kernel.terminate) or in the worker there is no request, and the MCP read
         // queries need one (they apply the API securityFilter through its query string).
         $pushed = false;

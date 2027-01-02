@@ -136,7 +136,7 @@ class McpChatToolbox
             }
             // Pre-registration only for contacts still being identified: never on an identified contact
             // nor on the super admin, whose messages may quote third parties (app-community#1797).
-            if ($this->contact !== null && $task !== null && !$superAdmin
+            if ($this->contact !== null && $task !== null && !$superAdmin && !McpChatAppIdentity::isApp($task)
                 && ($this->contact->profile($task)['status'] ?? 'unknown') !== 'identified') {
                 $tools[] = $this->registerDefinition();
             }
@@ -199,7 +199,7 @@ class McpChatToolbox
         foreach ((array) ($listed['result']['tools'] ?? []) as $tool) {
             $name = (string) ($tool['name'] ?? '');
             if ($name === '' || in_array($name, self::BLOCKED_TOOLS, true) || in_array($name, $except, true)
-                || ($only !== null && !in_array($name, $only, true))) {
+                || self::mutating($tool) || ($only !== null && !in_array($name, $only, true))) {
                 continue;
             }
             $schema = is_array($tool['inputSchema'] ?? null)
@@ -217,6 +217,32 @@ class McpChatToolbox
         }
 
         return $tools;
+    }
+
+    /**
+     * A tool that declares itself as not read-only (MCP annotation readOnlyHint: false, e.g. the api_* mutations
+     * of api-community#549) is never offered to nor run by the chat: a prompt injection must not become a mutation
+     * of API data (including printing shipping labels). Those tools stay on the authenticated /mcp endpoint only.
+     *
+     * @param array<string, mixed> $tool
+     */
+    private static function mutating(array $tool): bool
+    {
+        return is_array($tool['annotations'] ?? null) && ($tool['annotations']['readOnlyHint'] ?? null) === false;
+    }
+
+    /** @return list<string> names of the mutating tools the MCP lists now */
+    private function mutatingTools(): array
+    {
+        $listed = $this->mcpServer->handle(['jsonrpc' => '2.0', 'id' => 'tools', 'method' => 'tools/list']);
+        $names = [];
+        foreach ((array) ($listed['result']['tools'] ?? []) as $tool) {
+            if (is_array($tool) && self::mutating($tool)) {
+                $names[] = (string) ($tool['name'] ?? '');
+            }
+        }
+
+        return $names;
     }
 
     /** @return callable(string, array<string, mixed>): string */
@@ -241,7 +267,8 @@ class McpChatToolbox
             if ($channel === self::CHANNEL_CUSTOMER) {
                 return match (true) {
                     // Re-checked on every call: the user the service runs the tools as must still be the contact's.
-                    in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null => $this->callMcp($name, $args),
+                    in_array($name, McpChatContact::DATA_TOOLS, true) && $this->contact?->dataUser($task) !== null
+                        => $this->customerData($task, $name, $args),
                     // Super admin: any tool the MCP lists for him; the MCP checks his role again on the call.
                     $this->contact?->superAdmin($task) !== null && in_array($name, array_column($this->mcpTools(), 'name'), true)
                         => $this->callMcp($name, $name === McpChatAdminTools::CREATE_TICKET && $task->getId()
@@ -249,7 +276,7 @@ class McpChatToolbox
                     default => throw new \InvalidArgumentException("Tool not available: {$name}"),
                 };
             }
-            if (in_array($name, self::BLOCKED_TOOLS, true)) {
+            if (in_array($name, self::BLOCKED_TOOLS, true) || in_array($name, $this->mutatingTools(), true)) {
                 throw new \InvalidArgumentException("Tool not available in chat: {$name}");
             }
 
@@ -302,7 +329,8 @@ class McpChatToolbox
      * Hands the conversation to humans: ia -> relationship|support; the AI is unassigned.
      * Used by the AI tool and when an employee takes over.
      */
-    public function handoff(Task $task, People $company, array $args): string
+    /** @param ?People $takenBy the employee who took it over; null when the AI hands it to the team */
+    public function handoff(Task $task, People $company, array $args, ?People $takenBy = null): string
     {
         $type = strtolower(trim((string) ($args['type'] ?? '')));
         if ($type === '' && in_array($task->getType(), self::HANDOFF_TYPES, true)) {
@@ -321,6 +349,11 @@ class McpChatToolbox
         // Weekly AI review (app-community#1818): the conversation went to a person at least once.
         if (method_exists($task, 'markHumanHandoff')) {
             $task->markHumanHandoff();
+        }
+        // Who takes it over is the responsible (an opportunity that already has a salesman keeps them).
+        if ($takenBy && (!$task->getTaskFor() || $type !== 'relationship')
+            && $this->ticketRules?->isResponder($company, $type, $takenBy)) {
+            $task->setTaskFor($takenBy);
         }
         // AI first: the request had no responsible person while the AI attended; now the rule picks one.
         if (!$task->getTaskFor() && $this->ticketRules) {
@@ -346,6 +379,28 @@ class McpChatToolbox
 
         return 'OK: ' . ($result['saved'] !== [] ? 'saved ' . implode(', ', $result['saved']) : 'nothing new saved on the contact')
             . '; the team was notified to validate the company. Do not promise access to company data.';
+    }
+
+    private function customerData(Task $task, string $name, array $args): string
+    {
+        if ($name === 'query_business_data' && McpChatAppIdentity::isApp($task)) {
+            $ids = array_column($this->contact->profile($task)['companies'] ?? [], 'id');
+            $choice = $this->contact->selectedCompany();
+            if (count($ids) > 1 && $choice === null) {
+                return McpChatCompanyChoice::QUESTION;
+            }
+            $choice ??= $ids[0] ?? null;
+            $args['company_id'] ??= $choice;
+            if ($args['company_id'] !== $choice || !in_array($choice, $ids, true)) {
+                throw new \InvalidArgumentException('Company not available to this requester');
+            }
+            if (array_diff(array_keys($args), ['dataset', 'company_id', 'from', 'to', 'company_role',
+                'record_id', 'aggregate', 'group_by', 'limit', 'offset'])) {
+                return 'Filtro indisponível. Não use totais sem o filtro solicitado.';
+            }
+        }
+
+        return $this->callMcp($name, $args);
     }
 
     /**
